@@ -33,7 +33,7 @@ import { addTrace } from './trace';
  * middleware's patched `writeHead` still runs after that append, so the clear correctly lands
  * later in the header list and wins.
  *
- * Pinned slot 4 of 9.
+ * Pinned slot 4 of 10.
  */
 @Injectable()
 export class RetiredSessionMiddleware implements NestMiddleware {

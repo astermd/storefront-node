@@ -10,7 +10,7 @@ import { JourneySaveBackMiddleware } from '../src/middleware/journey-save-back.m
 import { createTestApp } from './support/test-app';
 
 /**
- * The canonical middleware-ordering regression file. Proves the exact 9-slot order,
+ * The canonical middleware-ordering regression file. Proves the exact 10-slot order,
  * a CSRF rejection stopping the pipeline before the save-back/guard/globals slots ever run, and
  * `JourneySaveBackMiddleware`'s flush surviving a downstream redirect (below).
  *
@@ -24,7 +24,7 @@ import { createTestApp } from './support/test-app';
  * code can actually reach yet, not just one nobody wrote a test for; forcing a synthetic pipeline
  * to fake it would test an interaction the real app cannot produce. The ordering *invariant* itself
  * is still locked down structurally: `retiredSession` (slot 4) is registered before `attribution`
- * (slot 5) in the "9 slots in order" test below, and `RetiredSessionMiddleware`'s own doc comment
+ * (slot 5) in the "10 slots in order" test below, and `RetiredSessionMiddleware`'s own doc comment
  * explains why registering before `next()` — patching `res.writeHead` rather than acting
  * immediately — is what makes its clear win the header race whenever both do fire. Revisit with a
  * real Set-Cookie-order test once `SessionResolver.remint()` is real.
@@ -36,6 +36,7 @@ describe('Middleware pipeline', () => {
     'session',
     'retiredSession',
     'attribution',
+    'pageView',
     'csrf',
     'journeySaveBack',
     'stepGuard',
@@ -57,7 +58,7 @@ describe('Middleware pipeline', () => {
     await app.close();
   });
 
-  it('runs all 9 slots in the documented order', async () => {
+  it('runs all 10 slots in the documented order', async () => {
     const res = await request(app.getHttpServer()).get('/health/');
     const trace = ([] as string[]).concat(res.headers['x-mw-trace'].split(', '));
     expect(trace).toEqual(ORDER);
@@ -67,7 +68,7 @@ describe('Middleware pipeline', () => {
     const res = await request(app.getHttpServer()).post('/whatever-does-not-exist');
     expect(res.status).toBe(419);
     const trace = ([] as string[]).concat(res.headers['x-mw-trace'].split(', '));
-    expect(trace).toEqual(['canonicalUrl', 'seo', 'session', 'retiredSession', 'attribution', 'csrf']);
+    expect(trace).toEqual(['canonicalUrl', 'seo', 'session', 'retiredSession', 'attribution', 'pageView', 'csrf']);
   });
 });
 

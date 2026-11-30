@@ -11,6 +11,7 @@ import { CardScrubber } from '../support/card-scrubber';
 import { ConfigService } from '../support/config';
 import { OperatorLog } from '../support/operator-log';
 import { CheckoutEventReporter, SyncedPayment } from './checkout-event-reporter';
+import { PaymentCredential } from '../payment/payment-credential';
 import { PaymentDescriptor } from '../payment/payment-descriptor';
 import { Totals } from './totals';
 import { VerificationGateway } from '../emr/verification-gateway';
@@ -30,6 +31,9 @@ const IDENTITY_METHOD_FOR: Record<string, NonNullable<VerificationBlock['id']>['
 /** What the local trail files a checkout under when there is no analytics session to file it under. */
 const NO_SESSION = '';
 
+/** A MongoDB object id — the only `product_id` shape the checkout-event create accepts. */
+const OBJECT_ID = /^[a-f\d]{24}$/i;
+
 /**
  * {@link CheckoutEventReporter}
  * over the EMR's checkout-event funnel (`client.checkoutEvents()`), the real treatment sync
@@ -40,9 +44,10 @@ const NO_SESSION = '';
  * charged is not un-charged because the EMR did not hear about it, so every method here catches
  * everything, logs a warning, and never throws.
  *
- * **Two destinations, not redundant.** The EMR keeps *one* checkout-event record per session and
- * overwrites `event` on every `update()`, so a decline followed by a success leaves only the
- * success visible there — fine for the EMR's own funnel reporting, useless as an audit trail. The
+ * **Two destinations, not redundant.** Every `update()` overwrites `event` on the session's first
+ * checkout-event record — the one the visit's `create()` opened — so a decline followed by a
+ * success leaves only the success visible there. The detail events' creates add records of their
+ * own and never move it. That is fine for the EMR's own funnel reporting, useless as an audit trail. The
  * local `events` table (`EventRepository`, append-only) is that trail, and it is written whatever
  * `session.analytics` says and whether or not there is a session uuid — an analytics-off deployment
  * still gets its local `checkout.*` rows, filed under `NO_SESSION` when there is no uuid, the
@@ -80,6 +85,37 @@ export class EmrCheckoutEventReporter implements CheckoutEventReporter {
 
     await this.send(sessionUuid, 'checkout_visited', async (client) => {
       await client.checkoutEvents().create(sessionUuid, { ...EmrCheckoutEventReporter.money(totals), currency: this.currency() });
+    });
+  }
+
+  /**
+   * Sent through the create endpoint, not the update one: the update answers 404 for a session with
+   * no checkout record yet, and a checkout whose `checkout_visited` never landed is exactly where
+   * that happens.
+   */
+  async addedShippingInfo(sessionUuid: string | null, totals: Totals, productId: string | null): Promise<void> {
+    await this.record(sessionUuid, 'checkout.shipping_added', { total_cents: totals.totalCents });
+
+    if (sessionUuid === null) return;
+
+    const payload = this.detailPayload(totals, productId);
+    await this.send(sessionUuid, CheckoutEvent.AddedShippingInfo, async (client) => {
+      await client.checkoutEvents().create(sessionUuid, payload, CheckoutEvent.AddedShippingInfo);
+    });
+  }
+
+  /** Through the create endpoint for the reason `addedShippingInfo()` gives. */
+  async addedPaymentInfo(sessionUuid: string | null, totals: Totals, productId: string | null, paymentMethod: string): Promise<void> {
+    await this.record(sessionUuid, 'checkout.payment_added', { total_cents: totals.totalCents, payment_method: paymentMethod });
+
+    if (sessionUuid === null) return;
+
+    const payload: Record<string, unknown> = this.detailPayload(totals, productId);
+    const method = EmrCheckoutEventReporter.emrPaymentMethod(paymentMethod);
+    if (method !== null) payload.payment_method = method;
+
+    await this.send(sessionUuid, CheckoutEvent.AddedPaymentInfo, async (client) => {
+      await client.checkoutEvents().create(sessionUuid, payload, CheckoutEvent.AddedPaymentInfo);
     });
   }
 
@@ -196,9 +232,10 @@ export class EmrCheckoutEventReporter implements CheckoutEventReporter {
       provider_order_id: references,
     };
 
-    // Omitted rather than sent empty when there is nothing to send — the EMR accepts a fixed set
-    // of payment methods and an absent key is a fact it can read; `''` is not.
-    if (paymentMethod !== null) data.payment_method = paymentMethod;
+    // Omitted rather than sent empty or invalid — the EMR accepts a fixed set of payment methods
+    // and an absent key is a fact it can read; `''` or an unknown kind is a 400.
+    const emrPaymentMethod = EmrCheckoutEventReporter.emrPaymentMethod(paymentMethod);
+    if (emrPaymentMethod !== null) data.payment_method = emrPaymentMethod;
     if (opportunityId !== null) data.opportunity_id = opportunityId;
 
     await this.send(sessionUuid, event, async (client) => {
@@ -387,6 +424,46 @@ export class EmrCheckoutEventReporter implements CheckoutEventReporter {
   /** The `payment` key, or no key at all — an empty object would assert a payment method nothing observed. */
   private static paymentBlock(payment: PaymentDescriptor | null): Record<string, unknown> {
     return payment === null ? {} : { payment: payment.toArray() };
+  }
+
+  /**
+   * What both detail events carry: the total the buyer is looking at, its currency, and the
+   * product when a line names one — a blank `product_id` would be a claim about a product that
+   * does not exist.
+   *
+   * Only a 24-hex object id is sent. The create endpoint answers anything else with a 500 and
+   * records nothing, so a catalog line carrying a placeholder id would cost the whole event rather
+   * than one field.
+   */
+  private detailPayload(totals: Totals, productId: string | null): Record<string, unknown> {
+    const payload: Record<string, unknown> = { order_total: Totals.dollars(totals.totalCents), currency: this.currency() };
+    if (productId !== null && OBJECT_ID.test(productId)) payload.product_id = productId;
+    return payload;
+  }
+
+  /**
+   * The EMR's `payment_method` for what the order row recorded.
+   *
+   * The order row holds the credential's kind (`card|token|stored_instrument|order_reference`),
+   * which is how the charge was authorised, not how the buyer paid; the EMR accepts only
+   * `apple_pay|google_pay|card|paypal` and answers 400 for anything else. Every kind this
+   * storefront produces is a card (`[15.4c]`). A value already in the EMR's vocabulary passes
+   * through, and anything unrecognised is omitted rather than sent invalid.
+   */
+  private static emrPaymentMethod(recorded: string | null): string | null {
+    switch (recorded) {
+      case 'apple_pay':
+      case 'google_pay':
+      case 'paypal':
+        return recorded;
+      case PaymentCredential.KIND_CARD:
+      case PaymentCredential.KIND_TOKEN:
+      case PaymentCredential.KIND_STORED_INSTRUMENT:
+      case PaymentCredential.KIND_ORDER_REFERENCE:
+        return 'card';
+      default:
+        return null;
+    }
   }
 
   /** The two money fields, in the decimal dollars the EMR documents. */

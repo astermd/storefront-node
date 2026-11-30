@@ -10,6 +10,7 @@ export interface ConsentConfigRow {
   html?: unknown;
   blocking?: unknown;
   links?: unknown;
+  emr_field?: unknown;
 }
 
 export interface ConsentConfig {
@@ -29,6 +30,13 @@ export interface ConsentConfig {
  */
 @Injectable()
 export class Consents {
+  /**
+   * The opportunity fields the sales API stores consent in. It has no SMS-only field:
+   * `marketing_consent` covers promotional email and SMS, `communication_consent` operational and
+   * care messages.
+   */
+  static readonly EMR_FIELDS: readonly string[] = ['marketing_consent', 'communication_consent'];
+
   private readonly definitionsList: ConsentDefinition[];
   private readonly versionHash: string;
   private readonly clock: () => string;
@@ -60,6 +68,13 @@ export class Consents {
         }
       }
 
+      // Refused loudly rather than dropped: a misspelt field would otherwise send nothing, and the
+      // platform would go on holding whatever it held before while every order looked recorded.
+      const emrField = row.emr_field ?? null;
+      if (emrField !== null && (typeof emrField !== 'string' || !Consents.EMR_FIELDS.includes(emrField))) {
+        throw new Error(`config/consent.ts: consent "${key}" has emr_field ${JSON.stringify(emrField)}; expected one of ${Consents.EMR_FIELDS.join(', ')}, or none.`);
+      }
+
       definitions.push(
         new ConsentDefinition(
           key,
@@ -67,6 +82,7 @@ export class Consents {
           typeof row.html === 'string' ? row.html : '',
           row.blocking === true,
           links,
+          emrField,
         ),
       );
     }
@@ -109,6 +125,27 @@ export class Consents {
     }
 
     return { records, missing };
+  }
+
+  /**
+   * The opportunity fields these records set: one boolean per record whose consent names an
+   * `emr_field`, a decline included as `false` so a box left unticked clears a grant made on an
+   * earlier journey.
+   */
+  leadFields(records: ConsentRecord[]): Record<string, boolean> {
+    const fieldOf = new Map<string, string>();
+    for (const definition of this.definitionsList) {
+      if (definition.emrField !== null) fieldOf.set(definition.key, definition.emrField);
+    }
+
+    const fields: Record<string, boolean> = {};
+    for (const record of records) {
+      const field = fieldOf.get(record.key);
+      // Two consents mapped to one field grant it if either does.
+      if (field !== undefined) fields[field] = (fields[field] ?? false) || record.granted;
+    }
+
+    return fields;
   }
 
   private static hash(definitions: ConsentDefinition[]): string {

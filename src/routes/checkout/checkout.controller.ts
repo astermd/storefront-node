@@ -10,6 +10,7 @@ import { JourneyStoreFactory } from '../../journey/journey-store-factory';
 import { PaymentCredential } from '../../payment/payment-credential';
 import { RequestContext } from '../../support/request-context';
 import { ApplyPromoDto } from './dto/apply-promo.dto';
+import { BuyerContactFieldsDto } from './dto/buyer-contact-fields.dto';
 import { ChoosePlanDto } from './dto/choose-plan.dto';
 import { ChooseSubscriptionDto } from './dto/choose-subscription.dto';
 import { RemoveLineDto } from './dto/remove-line.dto';
@@ -17,6 +18,7 @@ import { SubmitCheckoutDto } from './dto/submit-checkout.dto';
 import { ToggleBumpDto } from './dto/toggle-bump.dto';
 
 const TOO_MANY_REQUESTS = 429;
+const NO_CONTENT = 204;
 const CHECKOUT_PATH = '/checkout/';
 
 /**
@@ -93,6 +95,21 @@ export class CheckoutController {
     res.status(result.refusedBecause === CheckoutResult.REFUSED_RATE_LIMITED ? TOO_MANY_REQUESTS : 200);
 
     await this.render(res, await this.checkout.view(buyer, result.errors, result.notice));
+  }
+
+  /**
+   * The page's signal that the shipping half of the form is complete, so the EMR hears
+   * `added_shipping_info` while the buyer is still on the page. Without JavaScript the submit
+   * reports it instead.
+   *
+   * A beacon, so it answers `204` whatever happened: the buyer is mid-form and nothing here is
+   * theirs to act on. The body is the shipping fields alone and is never remembered as the buyer —
+   * it carries no contact details, and storing it would blank the ones already typed.
+   */
+  @Post('shipping')
+  async shippingInfo(@Body() body: BuyerContactFieldsDto, @Res() res: Response): Promise<void> {
+    await this.checkout.shippingInfoCompleted(BuyerDetails.fromSubmitted(body as unknown as Record<string, unknown>));
+    res.status(NO_CONTENT).end();
   }
 
   /** `[27.10]`, `[27.11]`: the summary changes, the typed form does not. */

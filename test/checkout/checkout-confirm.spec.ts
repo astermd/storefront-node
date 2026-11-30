@@ -118,7 +118,7 @@ function harness(adapter: PaymentAdapter) {
     attempts as never,
     { allow: async () => true } as never,
     { record: async () => undefined } as never,
-    { checkoutVisited: async () => undefined, orderPlaced: async () => undefined, orderDeclined: async () => undefined } as never,
+    { checkoutVisited: async () => undefined, addedShippingInfo: async () => undefined, addedPaymentInfo: async () => undefined, orderPlaced: async () => undefined, orderDeclined: async () => undefined } as never,
     {} as never,
     { pathFor: (step: string) => `/${step}/`, allSteps: () => ({ upsell: {}, receipt: {} }) } as never,
     { get: (_key: string, fallback: unknown) => fallback } as never,

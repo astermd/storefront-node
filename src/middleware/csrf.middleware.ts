@@ -12,7 +12,7 @@ import { addTrace } from './trace';
  * Uses `req.session` (from `SessionMiddleware`, slot 3 — outside this one, so the session already
  * exists).
  *
- * Pinned slot 6 of 9.
+ * Pinned slot 7 of 10.
  */
 @Injectable()
 export class CsrfMiddleware implements NestMiddleware {

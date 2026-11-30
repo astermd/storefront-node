@@ -30,7 +30,7 @@ import { addTrace } from './trace';
  * also happens to be exactly what makes `RetiredSessionMiddleware`'s later (send-time) clear
  * correctly win the ordering race against this middleware's earlier append.
  *
- * Pinned slot 5 of 9.
+ * Pinned slot 5 of 10.
  */
 @Injectable()
 export class AttributionMiddleware implements NestMiddleware {

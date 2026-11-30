@@ -1,8 +1,9 @@
 import { Body, Controller, Get, Inject, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { STEP_ROUTER } from '../../core/tokens';
+import { SESSION_EVENT_GATEWAY, STEP_ROUTER } from '../../core/tokens';
 import { Cart } from '../../domain/cart';
 import { StepRouter } from '../../domain/step-router';
+import type { SessionEventGateway } from '../../emr/session-event-gateway';
 import { VerificationStatus } from '../../journey/journey-state';
 import { JourneyState } from '../../journey/journey-state';
 import { FurthestStep } from '../../funnel/furthest-step';
@@ -58,6 +59,9 @@ const HELD_NOTICE: Partial<Record<VerificationStatus, string>> = {
  * gate on the next step will answer, so what the buyer is told and what happens to them cannot
  * disagree.
  */
+/** The EMR's name for the event, used as the journey's deduplication key too. */
+const BEGIN_EVENT = 'begin_identity_verification';
+
 @Controller()
 export class VerifyController {
   constructor(
@@ -68,11 +72,29 @@ export class VerifyController {
     @Inject(STEP_ROUTER) private readonly router: StepRouter,
     private readonly preconditions: StepPreconditions,
     private readonly log: OperatorLog,
+    @Inject(SESSION_EVENT_GATEWAY) private readonly events: SessionEventGateway,
   ) {}
 
+  /**
+   * Opening this page is when identity verification starts, so the first open of a journey
+   * reports `begin_identity_verification`. Once per journey, through the same deduplication the
+   * checkout's funnel events use: a reload, or a return after a held verdict, is the same check
+   * continuing rather than a new one. Not awaited — the visitor's page never waits on tracking.
+   */
   @Get('verify')
   async show(@Req() req: Request, @Res() res: Response): Promise<void> {
-    await this.render(req, res, this.cart(), this.journeyStoreFactory.get().currentState(), false);
+    const journeyStore = this.journeyStoreFactory.get();
+    const state = journeyStore.currentState();
+    const session = journeyStore.sessionUuid();
+
+    if (state !== null && session !== null && !state.hasEmrEvent(BEGIN_EVENT)) {
+      this.events.beginIdentityVerification(session).catch((error: unknown) => {
+        this.log.warning('verify.begin_event_unreported', { exception: error instanceof Error ? error.constructor.name : 'unknown' });
+      });
+      state.recordEmrEvent(BEGIN_EVENT);
+    }
+
+    await this.render(req, res, this.cart(), state, false);
   }
 
   /**

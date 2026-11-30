@@ -18,12 +18,12 @@ export class InstrumentedCartGateway implements CartGateway {
     private readonly timer: BoundaryTimer,
   ) {}
 
-  async create(session: string, items: CartMirrorItem[]): Promise<CartMirrorResult> {
-    return this.mirror('create', session, items, () => this.inner.create(session, items));
+  async create(session: string, items: CartMirrorItem[], totalCents: number): Promise<CartMirrorResult> {
+    return this.mirror('create', session, items, () => this.inner.create(session, items, totalCents));
   }
 
-  async update(session: string, items: CartMirrorItem[]): Promise<CartMirrorResult> {
-    return this.mirror('update', session, items, () => this.inner.update(session, items));
+  async update(session: string, items: CartMirrorItem[], totalCents: number): Promise<CartMirrorResult> {
+    return this.mirror('update', session, items, () => this.inner.update(session, items, totalCents));
   }
 
   private async mirror(operation: string, session: string, items: CartMirrorItem[], call: () => Promise<CartMirrorResult>): Promise<CartMirrorResult> {

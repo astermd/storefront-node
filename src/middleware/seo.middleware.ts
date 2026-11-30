@@ -24,7 +24,7 @@ import { addTrace } from './trace';
  * Nest's own pipeline), so an error response never passes back through here — `ErrorPresenter` sets
  * the same header itself for that reason, from the same `RobotsPolicy.REFUSED` constant.
  *
- * Pinned slot 2 of 9 — inside `canonicalUrl`, outside everything else.
+ * Pinned slot 2 of 10 — inside `canonicalUrl`, outside everything else.
  */
 @Injectable()
 export class SeoMiddleware implements NestMiddleware {

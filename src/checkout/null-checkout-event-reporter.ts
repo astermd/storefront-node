@@ -14,6 +14,10 @@ import { Totals } from './totals';
 export class NullCheckoutEventReporter implements CheckoutEventReporter {
   async checkoutVisited(_sessionUuid: string | null, _totals: Totals): Promise<void> {}
 
+  async addedShippingInfo(_sessionUuid: string | null, _totals: Totals, _productId: string | null): Promise<void> {}
+
+  async addedPaymentInfo(_sessionUuid: string | null, _totals: Totals, _productId: string | null, _paymentMethod: string): Promise<void> {}
+
   async orderPlaced(
     _sessionUuid: string | null,
     _totals: Totals,

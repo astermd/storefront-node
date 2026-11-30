@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ApiError, NotFoundError } from '@astermd-hq/sdk';
+import { Totals } from '../checkout/totals';
 import { OperatorLog } from '../support/operator-log';
 import { CartGateway, CartMirrorItem } from './cart-gateway';
 import { CartMirrorResult } from './cart-mirror-result';
@@ -28,14 +29,20 @@ import { EmrClientFactory } from './client-factory';
  */
 @Injectable()
 export class EmrCartGateway implements CartGateway {
+  /**
+   * @param currency ISO 4217 code of every total this gateway sends — the deployment's
+   *   `payment.currency`, the same one the checkout events carry, so the EMR never sees one
+   *   session's cart and order in two currencies
+   */
   constructor(
     private readonly clients: EmrClientFactory,
     private readonly log: OperatorLog,
+    private readonly currency: string = 'USD',
   ) {}
 
-  async create(session: string, items: CartMirrorItem[]): Promise<CartMirrorResult> {
+  async create(session: string, items: CartMirrorItem[], totalCents: number): Promise<CartMirrorResult> {
     try {
-      await this.clients.create().carts().create({ session, items: EmrCartGateway.toWireItems(items) });
+      await this.clients.create().carts().create({ session, items: EmrCartGateway.toWireItems(items), cartTotal: Totals.dollars(totalCents), currency: this.currency });
       return CartMirrorResult.Ok;
     } catch (e) {
       this.log.warning('cart.mirror_request_failed', {
@@ -49,9 +56,9 @@ export class EmrCartGateway implements CartGateway {
     }
   }
 
-  async update(session: string, items: CartMirrorItem[]): Promise<CartMirrorResult> {
+  async update(session: string, items: CartMirrorItem[], totalCents: number): Promise<CartMirrorResult> {
     try {
-      await this.clients.create().carts().update({ session, items: EmrCartGateway.toWireItems(items) });
+      await this.clients.create().carts().update({ session, items: EmrCartGateway.toWireItems(items), cartTotal: Totals.dollars(totalCents), currency: this.currency });
       return CartMirrorResult.Ok;
     } catch (e) {
       if (e instanceof NotFoundError) {

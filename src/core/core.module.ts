@@ -16,6 +16,9 @@ import { ProductCatalog } from '../domain/product-catalog';
 import { CartMirror } from '../emr/cart-mirror';
 import { EmrClientFactory } from '../emr/client-factory';
 import { EmrCartGateway } from '../emr/emr-cart-gateway';
+import { EmrSessionEventGateway } from '../emr/emr-session-event-gateway';
+import { NullSessionEventGateway } from '../emr/null-session-event-gateway';
+import { LeadConsentSync } from '../checkout/lead-consent-sync';
 import { EmrSessionGateway } from '../emr/emr-session-gateway';
 import { EmrAddressAutofill } from '../emr/emr-address-autofill';
 import { NullAddressAutofill } from '../emr/null-address-autofill';
@@ -106,6 +109,7 @@ import {
   ADDRESS_AUTOFILL,
   COUPON_GATEWAY,
   CART_GATEWAY,
+  SESSION_EVENT_GATEWAY,
   CHECKOUT_EVENT_REPORTER,
   SWEEP_CHECKOUT_EVENT_REPORTER,
   DATABASE_CONNECTION,
@@ -173,7 +177,13 @@ class DatabaseLifecycle implements OnModuleDestroy {
     {
       provide: CART_GATEWAY,
       useFactory: (config: ConfigService, clients: EmrClientFactory, log: OperatorLog, instrumentation: Instrumentation) =>
-        config.app.session.analytics ? instrumentation.cartGateway(new EmrCartGateway(clients, log)) : new NullCartGateway(),
+        config.app.session.analytics ? instrumentation.cartGateway(new EmrCartGateway(clients, log, config.payment.currency)) : new NullCartGateway(),
+      inject: [ConfigService, EmrClientFactory, OperatorLog, Instrumentation],
+    },
+    {
+      provide: SESSION_EVENT_GATEWAY,
+      useFactory: (config: ConfigService, clients: EmrClientFactory, log: OperatorLog, instrumentation: Instrumentation) =>
+        config.app.session.analytics ? instrumentation.sessionEventGateway(new EmrSessionEventGateway(clients, log)) : new NullSessionEventGateway(),
       inject: [ConfigService, EmrClientFactory, OperatorLog, Instrumentation],
     },
     {
@@ -302,6 +312,7 @@ class DatabaseLifecycle implements OnModuleDestroy {
     DatabaseRateLimiter,
     PostChargeGuard,
     Consents,
+    LeadConsentSync,
     OrderBumps,
     Upsells,
     SettlementPolicy,
@@ -463,6 +474,7 @@ class DatabaseLifecycle implements OnModuleDestroy {
     Instrumentation,
     SESSION_GATEWAY,
     CART_GATEWAY,
+    SESSION_EVENT_GATEWAY,
     EMR_VERIFICATION_GATEWAY,
     TELEFORM_GATEWAY,
     INTAKE_GATEWAY,
@@ -500,6 +512,7 @@ class DatabaseLifecycle implements OnModuleDestroy {
     DatabaseRateLimiter,
     PostChargeGuard,
     Consents,
+    LeadConsentSync,
     OrderBumps,
     Upsells,
     SettlementPolicy,

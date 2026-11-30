@@ -1,7 +1,7 @@
 # The pinned middleware pipeline
 
 Every single request this app answers — a home page GET, a checkout POST, a 404 — runs through the
-same fixed chain of 10 steps before a controller ever sees it (9 "pinned" Nest middlewares, plus
+same fixed chain of 11 steps before a controller ever sees it (10 "pinned" Nest middlewares, plus
 `cookie-parser` ahead of all of them). This is not incidental request setup; it is where most of
 the storefront's actual business rules live: session identity, CSRF, the funnel/step-guard logic, and
 the durable-state write-back. `src/app.module.ts`'s `configure()` is the *only* place that wires
@@ -17,7 +17,7 @@ actually exercise the failure path.
 ## Why middleware, not guards/interceptors
 
 Nest's idiomatic answer to "run something before/after every route" is usually a `CanActivate`
-guard or an interceptor. This app deliberately uses **plain Nest middleware** for all 9 pinned
+guard or an interceptor. This app deliberately uses **plain Nest middleware** for all 10 pinned
 slots instead, for one specific, load-bearing reason: **a Nest guard always runs in a fixed
 position *after* all middleware has run.** If `StepGuardMiddleware` (funnel/precondition
 enforcement) were a guard instead, a guard-triggered redirect would happen *outside* everything
@@ -39,16 +39,17 @@ cookie-parser()                plain Express middleware, not a Nest class; must 
 3. SessionMiddleware
 4. RetiredSessionMiddleware
 5. AttributionMiddleware
-6. CsrfMiddleware
-7. JourneySaveBackMiddleware   wraps 8, 9 and everything Nest runs after them
-8. StepGuardMiddleware
-9. TemplateGlobalsMiddleware   innermost pinned slot
+6. PageViewMiddleware          reports the page after the response has finished
+7. CsrfMiddleware
+8. JourneySaveBackMiddleware   wraps 9, 10 and everything Nest runs after them
+9. StepGuardMiddleware
+10. TemplateGlobalsMiddleware  innermost pinned slot
   │
   ▼
 Nest routing → ValidationPipe → controller
   │
   ▼
-response — held until slot 7's flush has completed (see its own section)
+response — held until slot 8's flush has completed (see its own section)
 ```
 
 Registered via one call in `AppModule#configure()`:
@@ -62,6 +63,7 @@ consumer
     SessionMiddleware,
     RetiredSessionMiddleware,
     AttributionMiddleware,
+    PageViewMiddleware,
     CsrfMiddleware,
     JourneySaveBackMiddleware,
     StepGuardMiddleware,
@@ -98,7 +100,7 @@ each time. Fixed by adding `cookieParser()` as the literal first entry in the `.
 
 ---
 
-## 1. `CanonicalUrlMiddleware` — slot 1 of 9, outermost
+## 1. `CanonicalUrlMiddleware` — slot 1 of 10, outermost
 
 **Business logic:** one-hop 301 redirect to a canonical URL form — trailing slash, lowercase path,
 collapsed double-slashes (spec §23). Only for safe methods (`GET`/`HEAD` — redirecting a `POST`
@@ -116,7 +118,7 @@ redirect unchanged.
 
 ---
 
-## 2. `SeoMiddleware` — slot 2 of 9
+## 2. `SeoMiddleware` — slot 2 of 10
 
 **Business logic:** publishes the request's SEO context (`res.locals.seo`) — canonical URL, the
 robots directive, site name/default title/description — and enforces the `X-Robots-Tag` response
@@ -138,7 +140,7 @@ response.
 
 ---
 
-## 3. `SessionMiddleware` — slot 3 of 9
+## 3. `SessionMiddleware` — slot 3 of 10
 
 **Business logic:** wraps `express-session`, configured for a long telehealth checkout journey
 (30-day cookie, `httpOnly`, `sameSite: lax`, `secure: 'auto'` — trusts `X-Forwarded-Proto`, since
@@ -153,7 +155,7 @@ here — so a process restart losing this in-memory store loses nothing that mat
 
 ---
 
-## 4. `RetiredSessionMiddleware` — slot 4 of 9
+## 4. `RetiredSessionMiddleware` — slot 4 of 10
 
 **Business logic:** clears the analytics-session cookie once a journey has genuinely completed
 (`state.sessionRetired === true`), on the first request that *isn't* the receipt page itself — so
@@ -176,7 +178,7 @@ cookie alone rather than guessing.
 
 ---
 
-## 5. `AttributionMiddleware` — slot 5 of 9
+## 5. `AttributionMiddleware` — slot 5 of 10
 
 **Business logic:** the actual session-identity resolution step. Reads the request's cookie
 (`SessionResolver`), decides whether this visitor already has a session or a new one should be
@@ -204,7 +206,29 @@ piecemeal inside the repository/gateway layer — a tracking failure must never 
 
 ---
 
-## 6. `CsrfMiddleware` — slot 6 of 9
+## 6. `PageViewMiddleware` — slot 6 of 10
+
+**Business logic:** reports every page a visitor is shown to the EMR as a `page_view` session
+event — page type, path, full URL, the rendered `<title>`, the referrer, and the EMR product id on a
+product page. "Shown" is decided from the response: a `GET` answered with a 2xx HTML page. Redirects,
+error pages, JSON sub-actions and the sitemap report nothing.
+
+**Why inside `AttributionMiddleware` (slot 5):** attribution is what puts the analytics session on
+the request, and a request with no session reports nothing rather than inventing an identifier.
+**Why outside everything else:** it has to see the final response, including the step guard's
+redirects, which it then ignores.
+
+**The page type comes from the path**, because this runs before Nest's routing has matched
+anything. Funnel steps and `/products/{slug}/` are classified in the middleware; content pages are
+listed in `app.session.pageTypes` (`config/app.ts`), checked first. Anything unlisted is `other`.
+
+**Never on the visitor's clock:** the event is sent from `res.on('finish')` and never awaited. Unlike
+slot 8's write-back, nothing a follow-up request reads depends on it, so the late send is exactly
+what is wanted here.
+
+---
+
+## 7. `CsrfMiddleware` — slot 7 of 10
 
 **Business logic:** mints (or reuses) a per-session CSRF token on **every** request, not only
 mutating ones — so the token is already sitting in the session by the time any page with a form
@@ -230,7 +254,7 @@ comparison itself.
 
 ---
 
-## 7. `JourneySaveBackMiddleware` — slot 7 of 9, wraps 8 and 9
+## 8. `JourneySaveBackMiddleware` — slot 8 of 10, wraps 9 and 10
 
 **This is the single most load-bearing middleware in the whole pipeline**, and the entire reason
 "pinned middleware, never guards" is a rule at all (see the top of this file). It writes the
@@ -331,7 +355,7 @@ first real attempt.
 
 ---
 
-## 8. `StepGuardMiddleware` — slot 8 of 9
+## 9. `StepGuardMiddleware` — slot 9 of 10
 
 **Business logic:** enforces every funnel step's preconditions in one single place, rather than
 scattering a guard check into every page/controller (spec §22.11). Matches the current request's
@@ -353,8 +377,8 @@ disagreeing is treated as a real defect worth an operator's attention, never swa
 
 **Why this must be middleware, never a `CanActivate` guard:** identical reasoning to the top of
 this file — a guard-based redirect here would run in Nest's fixed post-middleware guard slot,
-which sits *outside* `JourneySaveBackMiddleware` (slot 7, wrapping this one). The whole point of
-this middleware existing inside slot 7 rather than as a guard is so a guard-redirected visitor's
+which sits *outside* `JourneySaveBackMiddleware` (slot 8, wrapping this one). The whole point of
+this middleware existing inside slot 8 rather than as a guard is so a guard-redirected visitor's
 journey state still gets flushed.
 
 **A real bug this exact middleware surfaced (the most serious one found so far — see
@@ -374,7 +398,7 @@ registration in this app must use `forRoutes('/')` for "every route," never a wi
 
 ---
 
-## 9. `TemplateGlobalsMiddleware` — slot 9 of 9, innermost
+## 10. `TemplateGlobalsMiddleware` — slot 10 of 10, innermost
 
 **Business logic:** publishes every request-scoped/config-derived value a template might need as a
 local, before the route handler runs at all — site name/url, the CSRF token, the Google Maps API
@@ -419,7 +443,7 @@ line — never a broken page.
   must still *mutate a header* based on what happened downstream — `finish` is too late for that,
   headers are already gone. `res.end` patching (`JourneySaveBackMiddleware` only) for the one case
   that needs to **delay the response itself**, not just append to it. Never `res.on('finish')`
-  alone when timing against a fast follow-up request matters — see slot 7's history above for
+  alone when timing against a fast follow-up request matters — see slot 8's history above for
   exactly what goes wrong.
 - **`@nestjs/testing`'s `overrideProvider` does not affect `MiddlewareConsumer.apply()`.**
   Overriding a middleware class's provider changes what `moduleRef.get()` returns, but the actual

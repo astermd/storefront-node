@@ -15,6 +15,12 @@
  * Changing any `html` below changes the version stamp recorded against every later order
  * (`Consents.version()` hashes the copy), and existing records keep pointing at the wording they
  * were shown.
+ *
+ * `emr_field` sends the answer to the buyer's lead (opportunity) on the AsterMD platform when an
+ * order is placed: `marketing_consent` or `communication_consent`, or leave it out to keep a
+ * consent local. The platform has no SMS-only field — `marketing_consent` covers promotional email
+ * and SMS, `communication_consent` order and care messages. A decline is sent as `false`. Nothing
+ * is sent while AsterMD analytics is off.
  */
 export interface ConsentDefinitionRow {
   key: string;
@@ -22,6 +28,7 @@ export interface ConsentDefinitionRow {
   html: string;
   blocking: boolean;
   links: string[];
+  emr_field?: 'marketing_consent' | 'communication_consent';
 }
 
 export interface ConsentConfig {
@@ -44,6 +51,7 @@ export function loadConsentConfig(): ConsentConfig {
         html: 'I agree to receive marketing emails about products and offers.',
         blocking: false,
         links: [],
+        emr_field: 'marketing_consent',
       },
       {
         key: 'transactional_sms',
@@ -51,6 +59,7 @@ export function loadConsentConfig(): ConsentConfig {
         html: 'I agree to receive order and care messages by SMS. Message and data rates may apply.',
         blocking: false,
         links: [],
+        emr_field: 'communication_consent',
       },
     ],
   };

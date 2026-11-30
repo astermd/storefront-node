@@ -31,9 +31,9 @@ import { addTrace } from './trace';
  * **Deliberately a Nest middleware, never a `CanActivate` guard** — see
  * `journey-save-back.middleware.ts`'s doc comment for why: a Nest guard runs in a fixed position
  * after all middleware, so a guard-based redirect here would never let `JourneySaveBackMiddleware`
- * (slot 7, wrapping this one) flush the journey state this decision was made against.
+ * (slot 8, wrapping this one) flush the journey state this decision was made against.
  *
- * Pinned slot 8 of 9.
+ * Pinned slot 9 of 10.
  */
 @Injectable()
 export class StepGuardMiddleware implements NestMiddleware {

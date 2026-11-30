@@ -66,7 +66,7 @@ const NO_ACTIONS: CartActions = { assessment: null, checkout: null, terminal: nu
  *
  * `structured_data` (`[24.8]`) is not published here; it is resolved by the SEO subsystem.
  *
- * Pinned slot 9 of 9 — innermost.
+ * Pinned slot 10 of 10 — innermost.
  */
 @Injectable()
 export class TemplateGlobalsMiddleware implements NestMiddleware {

@@ -28,6 +28,18 @@ export class InstrumentedCheckoutEventReporter implements CheckoutEventReporter 
     await this.report(Boundary.CheckoutEvent, 'checkout_visited', sessionUuid, { total_cents: totals.totalCents }, () => this.inner.checkoutVisited(sessionUuid, totals));
   }
 
+  async addedShippingInfo(sessionUuid: string | null, totals: Totals, productId: string | null): Promise<void> {
+    await this.report(Boundary.CheckoutEvent, 'added_shipping_info', sessionUuid, { total_cents: totals.totalCents }, () =>
+      this.inner.addedShippingInfo(sessionUuid, totals, productId),
+    );
+  }
+
+  async addedPaymentInfo(sessionUuid: string | null, totals: Totals, productId: string | null, paymentMethod: string): Promise<void> {
+    await this.report(Boundary.CheckoutEvent, 'added_payment_info', sessionUuid, { total_cents: totals.totalCents, payment_method: paymentMethod }, () =>
+      this.inner.addedPaymentInfo(sessionUuid, totals, productId, paymentMethod),
+    );
+  }
+
   async orderPlaced(sessionUuid: string | null, totals: Totals, paymentMethod: string, references: string[], payment: PaymentDescriptor): Promise<void> {
     await this.report(
       Boundary.CheckoutEvent,
