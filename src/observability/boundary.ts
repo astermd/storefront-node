@@ -14,6 +14,7 @@
 export type BoundaryValue =
   | 'emr.session'
   | 'emr.cart_mirror'
+  | 'emr.session_event'
   | 'emr.form_definition'
   | 'emr.form_save'
   | 'emr.opportunity_write'
@@ -30,6 +31,12 @@ export class Boundary {
   static readonly EmrSession: BoundaryValue = 'emr.session';
   /** Replacing the remote cart for a session (`[7.12]`). */
   static readonly CartMirror: BoundaryValue = 'emr.cart_mirror';
+  /**
+   * The browsing events only the storefront sees: page views and the start of identity
+   * verification. Sent after the response, so the latency here is the server's and not the
+   * visitor's.
+   */
+  static readonly SessionEvent: BoundaryValue = 'emr.session_event';
   /** The teleform metadata read and the signed-URL definition fetch behind it (`[3.6]`). */
   static readonly FormDefinition: BoundaryValue = 'emr.form_definition';
   /** One progressive save of a visitor's answers (`[10.24]`). */

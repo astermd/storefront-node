@@ -48,7 +48,7 @@ import { addTrace } from './trace';
  * itself doesn't touch the response, this is unlike `RetiredSessionMiddleware`'s need to mutate
  * headers, which needs the earlier `res.writeHead` hook instead — see that file's note.)
  *
- * Pinned slot 7 of 9 — wraps 8 (`stepGuard`) and 9 (`templateGlobals`).
+ * Pinned slot 8 of 10 — wraps 9 (`stepGuard`) and 10 (`templateGlobals`).
  */
 @Injectable()
 export class JourneySaveBackMiddleware implements NestMiddleware {

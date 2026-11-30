@@ -13,7 +13,7 @@ import { addTrace } from './trace';
  * `sessions.journey_state`, not here. `secure` trusts `X-Forwarded-Proto` because the app is
  * deployed behind a TLS-terminating reverse proxy.
  *
- * Pinned slot 3 of 9.
+ * Pinned slot 3 of 10.
  */
 @Injectable()
 export class SessionMiddleware implements NestMiddleware {

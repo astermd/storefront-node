@@ -14,6 +14,8 @@ import { InstrumentedLeadGateway } from './instrumented-lead-gateway';
 import { InstrumentedPaymentAdapter } from './instrumented-payment-adapter';
 import { InstrumentedSessionGateway } from './instrumented-session-gateway';
 import { InstrumentedTeleformGateway } from './instrumented-teleform-gateway';
+import { SessionEventGateway } from '../emr/session-event-gateway';
+import { InstrumentedSessionEventGateway } from './instrumented-session-event-gateway';
 
 /**
  * Wraps each port `[20.9]`
@@ -37,6 +39,10 @@ export class Instrumentation {
 
   cartGateway(inner: CartGateway): CartGateway {
     return new InstrumentedCartGateway(inner, this.timer);
+  }
+
+  sessionEventGateway(inner: SessionEventGateway): SessionEventGateway {
+    return new InstrumentedSessionEventGateway(inner, this.timer);
   }
 
   teleformGateway(inner: TeleformGateway): TeleformGateway {

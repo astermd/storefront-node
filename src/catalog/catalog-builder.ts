@@ -38,84 +38,140 @@ export class CatalogBuilder {
     const paymentProcessor = channelData.payment_processor && typeof channelData.payment_processor === 'object' ? (channelData.payment_processor as RawRecord) : {};
     const activeProcessorType = typeof paymentProcessor.provider_category === 'string' ? paymentProcessor.provider_category : null;
 
+    // EMR ids of the top-level products already considered.
+    const seen = new Set<string>();
+
     for (const rawEntry of rawProducts) {
-      const entry = (rawEntry && typeof rawEntry === 'object' ? rawEntry : {}) as RawRecord;
+      if (!rawEntry || typeof rawEntry !== 'object') continue;
+      const entry = rawEntry as RawRecord;
       const product = entry.product && typeof entry.product === 'object' ? (entry.product as RawRecord) : {};
+      if (product._id !== undefined && product._id !== null) seen.add(String(product._id));
+      CatalogBuilder.addEntry(products, entry, planIndex, activeProcessorType, false);
+    }
 
-      // Rule 11 [visibility gate]: only channel products that are both active (`status === 1`) and
-      // public are surfaced. Nested lab/add-on children are NOT re-checked here — as long as their
-      // parent survives, they are kept regardless of their own status/visibility fields.
-      if (product.status !== 1 || product.visibility !== 'Public') {
-        continue;
-      }
+    // Rule 12 [plan-only products]: a channel can sell a product through a subscription plan
+    // without listing it under `products` — the Channel Details response then carries it only on
+    // the plan's row (`subscriptions[].product`, same shape as `products[].product`). Such a
+    // product is built from that row, once however many plans sell it, and only when at least one
+    // of those plans parsed into `planIndex`: that keeps it off a channel whose provider takes no
+    // plans (the sync passes no plans there) and off a plan the storefront cannot price. A product
+    // the channel also lists is built from `products` above and skipped here.
+    for (const rawRow of Array.isArray(channelData.subscriptions) ? channelData.subscriptions : []) {
+      const row = rawRow && typeof rawRow === 'object' ? (rawRow as RawRecord) : null;
+      const product = row?.product && typeof row.product === 'object' ? (row.product as RawRecord) : null;
+      if (row === null || product === null || product._id === undefined || product._id === null) continue;
 
-      const mappings = Array.isArray(entry.product_mappings) ? (entry.product_mappings as RawRecord[]) : [];
+      const productId = String(product._id);
+      if (seen.has(productId) || !CatalogBuilder.hasPlanFor(planIndex, productId)) continue;
 
-      // Rule 6 [2.12, 2.14]: every labtest entry becomes a standalone `lab` product; the same
-      // nested `_id` referenced by more than one parent is emitted once, and every parent that
-      // references it records its slug in `bundles`.
-      const bundles: string[] = [];
-      for (const lab of Array.isArray(product.labtest) ? product.labtest : []) {
-        if (lab && typeof lab === 'object') bundles.push(CatalogBuilder.addNestedProduct(products, lab as RawRecord, 'lab'));
-      }
-
-      // Rule 7 [2.13]: every add_ons entry becomes a standalone product, recorded in
-      // the parent's `attachments`: a `free-addon` unless the channel prices it, then a `priced-addon`
-      // (see addNestedProduct). Note `add_ons` is a sibling of `product` on the wrapper entry,
-      // not nested inside `product` the way `labtest` is.
-      const attachments: string[] = [];
-      for (const addOn of Array.isArray(entry.add_ons) ? entry.add_ons : []) {
-        if (addOn && typeof addOn === 'object') attachments.push(CatalogBuilder.addNestedProduct(products, addOn as RawRecord, 'free-addon'));
-      }
-
-      const slug = CatalogBuilder.makeSlug(String(product._id), String(product.name));
-
-      // Unlike addNestedProduct's intentional dedupe (same shared lab/add-on referenced by
-      // multiple parents -> one product), two DIFFERENT top-level EMR products colliding on the
-      // same slug is a data-integrity problem, not a legitimate dedupe: silently overwriting one
-      // with the other is catalog data loss.
-      if (products[slug]) {
-        throw new Error(`CatalogBuilder: slug collision "${slug}" between EMR product ids "${String(products[slug].emr_product_id)}" and "${String(product._id)}"`);
-      }
-
-      const variants = CatalogBuilder.attachPlans(
-        CatalogBuilder.buildVariants(Array.isArray(product.variants) ? product.variants : [], product, mappings, activeProcessorType),
-        String(product._id),
-        planIndex,
-      );
-
-      products[slug] = {
-        slug,
-        name: String(product.name),
-        subtitle: null,
-        // Rule 2: EMR `type` of `prescription` -> `rx`; every other type (`standard`, etc.) -> `otc`.
-        kind: CatalogBuilder.kindOf(product.type),
-        categories: CatalogBuilder.namesOf(Array.isArray(product.categories) ? product.categories : []),
-        condition_treated: CatalogBuilder.namesOf(Array.isArray(product.condition_treated) ? product.condition_treated : []),
-        description: CatalogBuilder.stringOr(product.description_long, CatalogBuilder.stringOr(product.description_short, '')),
-        // Product-level price mirrors the first variant's price.
-        price_cents: variants[0]?.price_cents ?? 0,
-        price_unit: PRICE_UNIT,
-        image: PLACEHOLDER_IMAGE,
-        gallery: [PLACEHOLDER_IMAGE],
-        badges: [],
-        emr_product_id: product._id !== undefined && product._id !== null ? String(product._id) : null,
-        remote_image: typeof product.image === 'string' ? product.image : null,
-        // Rule 8: first teleform's id, or absent when none configured.
-        teleform_id: CatalogBuilder.firstTeleformId(product),
-        max_buy_qty: CatalogBuilder.numberOrUndefined(product.max_buy_qty),
-        min_buy_qty: CatalogBuilder.numberOrUndefined(product.min_buy_qty),
-        restrict_multiple: Boolean(product.restrict_multiple),
-        variants,
-        bundles,
-        attachments,
-      };
+      seen.add(productId);
+      CatalogBuilder.addEntry(products, row, planIndex, activeProcessorType, true);
     }
 
     return {
       channel: { id: channelData._id ?? null, name: channelData.name ?? null, currency },
       products,
     };
+  }
+
+  /**
+   * Builds one top-level channel entry — a `products[]` entry, or a `subscriptions[]` row for a
+   * plan-only product — into `products`.
+   *
+   * A plan-only product keeps only the variants a plan sells: the channel never offered its other
+   * variants for one-off sale, so emitting them at their list price would sell something the
+   * channel does not. When no variant is left, nothing is emitted.
+   */
+  private static addEntry(
+    products: Record<string, CatalogProduct>,
+    entry: RawRecord,
+    planIndex: Map<string, PlanAttachment[]>,
+    activeProcessorType: string | null,
+    planOnly: boolean,
+  ): void {
+    const product = entry.product && typeof entry.product === 'object' ? (entry.product as RawRecord) : {};
+
+    // Rule 11 [visibility gate]: only channel products that are both active (`status === 1`) and
+    // public are surfaced. Nested lab/add-on children are NOT re-checked here — as long as their
+    // parent survives, they are kept regardless of their own status/visibility fields.
+    if (product.status !== 1 || product.visibility !== 'Public') {
+      return;
+    }
+
+    const mappings = Array.isArray(entry.product_mappings) ? (entry.product_mappings as RawRecord[]) : [];
+
+    let variants = CatalogBuilder.attachPlans(
+      CatalogBuilder.buildVariants(Array.isArray(product.variants) ? product.variants : [], product, mappings, activeProcessorType),
+      String(product._id),
+      planIndex,
+    );
+
+    if (planOnly) {
+      variants = variants.filter((variant) => variant.plan != null);
+      if (variants.length === 0) return;
+    }
+
+    // Rule 6 [2.12, 2.14]: every labtest entry becomes a standalone `lab` product; the same
+    // nested `_id` referenced by more than one parent is emitted once, and every parent that
+    // references it records its slug in `bundles`.
+    const bundles: string[] = [];
+    for (const lab of Array.isArray(product.labtest) ? product.labtest : []) {
+      if (lab && typeof lab === 'object') bundles.push(CatalogBuilder.addNestedProduct(products, lab as RawRecord, 'lab'));
+    }
+
+    // Rule 7 [2.13]: every add_ons entry becomes a standalone product, recorded in
+    // the parent's `attachments`: a `free-addon` unless the channel prices it, then a `priced-addon`
+    // (see addNestedProduct). Note `add_ons` is a sibling of `product` on the wrapper entry,
+    // not nested inside `product` the way `labtest` is.
+    const attachments: string[] = [];
+    for (const addOn of Array.isArray(entry.add_ons) ? entry.add_ons : []) {
+      if (addOn && typeof addOn === 'object') attachments.push(CatalogBuilder.addNestedProduct(products, addOn as RawRecord, 'free-addon'));
+    }
+
+    const slug = CatalogBuilder.makeSlug(String(product._id), String(product.name));
+
+    // Unlike addNestedProduct's intentional dedupe (same shared lab/add-on referenced by
+    // multiple parents -> one product), two DIFFERENT top-level EMR products colliding on the
+    // same slug is a data-integrity problem, not a legitimate dedupe: silently overwriting one
+    // with the other is catalog data loss.
+    if (products[slug]) {
+      throw new Error(`CatalogBuilder: slug collision "${slug}" between EMR product ids "${String(products[slug].emr_product_id)}" and "${String(product._id)}"`);
+    }
+
+    products[slug] = {
+      slug,
+      name: String(product.name),
+      subtitle: null,
+      // Rule 2: EMR `type` of `prescription` -> `rx`; every other type (`standard`, etc.) -> `otc`.
+      kind: CatalogBuilder.kindOf(product.type),
+      categories: CatalogBuilder.namesOf(Array.isArray(product.categories) ? product.categories : []),
+      condition_treated: CatalogBuilder.namesOf(Array.isArray(product.condition_treated) ? product.condition_treated : []),
+      description: CatalogBuilder.stringOr(product.description_long, CatalogBuilder.stringOr(product.description_short, '')),
+      // Product-level price mirrors the first variant's price.
+      price_cents: variants[0]?.price_cents ?? 0,
+      price_unit: PRICE_UNIT,
+      image: PLACEHOLDER_IMAGE,
+      gallery: [PLACEHOLDER_IMAGE],
+      badges: [],
+      emr_product_id: product._id !== undefined && product._id !== null ? String(product._id) : null,
+      remote_image: typeof product.image === 'string' ? product.image : null,
+      // Rule 8: first teleform's id, or absent when none configured.
+      teleform_id: CatalogBuilder.firstTeleformId(product),
+      max_buy_qty: CatalogBuilder.numberOrUndefined(product.max_buy_qty),
+      min_buy_qty: CatalogBuilder.numberOrUndefined(product.min_buy_qty),
+      restrict_multiple: Boolean(product.restrict_multiple),
+      variants,
+      bundles,
+      attachments,
+    };
+  }
+
+  /** Whether any parsed plan sells a variant of `productId` — the gate for building a plan-only product (Rule 12). */
+  private static hasPlanFor(planIndex: Map<string, PlanAttachment[]>, productId: string): boolean {
+    for (const key of planIndex.keys()) {
+      if (key.startsWith(`${productId}|`)) return true;
+    }
+    return false;
   }
 
   /**

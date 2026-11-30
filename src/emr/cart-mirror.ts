@@ -44,11 +44,15 @@ export class CartMirror {
     const items = CartMirror.items(cart);
     if (items.length === 0 && !mirrored) return;
 
+    // Every line, children included, and before any promotion: the promotion is a checkout
+    // decision, and the cart total is what the buyer's cart costs as it stands (`[7.14b]`).
+    const totalCents = cart.subtotalCents();
+
     try {
-      let result = mirrored ? await this.gateway.update(sessionUuid, items) : await this.gateway.create(sessionUuid, items);
+      let result = mirrored ? await this.gateway.update(sessionUuid, items, totalCents) : await this.gateway.create(sessionUuid, items, totalCents);
 
       if (result === CartMirrorResult.NotFound) {
-        result = await this.gateway.create(sessionUuid, items);
+        result = await this.gateway.create(sessionUuid, items, totalCents);
       }
 
       if (result !== CartMirrorResult.Ok) {

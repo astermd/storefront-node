@@ -10,7 +10,7 @@ import { addTrace } from './trace';
  * string is preserved byte-for-byte — attribution and resume parameters ride there and must never
  * be re-encoded. Only safe methods redirect; redirecting a POST would drop its body.
  *
- * Pinned slot 1 of 9 — outermost. See docs/STACK.md's "Why the positions are what they are".
+ * Pinned slot 1 of 10 — outermost. See docs/STACK.md's "Why the positions are what they are".
  */
 @Injectable()
 export class CanonicalUrlMiddleware implements NestMiddleware {

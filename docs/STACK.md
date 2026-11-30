@@ -208,7 +208,7 @@ behavioural detail.
 Nest runs guards and interceptors in a fixed position *after* all middleware. If the funnel's
 step guard were a `CanActivate` guard, a guard-triggered redirect would happen outside the
 journey save-back, and the visitor's state from that request would never be written. Keeping
-every slot as middleware lets slot 7 (`JourneySaveBackMiddleware`) wrap slots 8 and 9 and
+every slot as middleware lets slot 8 (`JourneySaveBackMiddleware`) wrap slots 9 and 10 and
 everything Nest runs after them.
 
 ```ts
@@ -248,7 +248,7 @@ outermost
 innermost → Nest routing → controller
 ```
 
-**How slot 7 wraps the rest.** Express's `next()` returns before an async controller has
+**How slot 8 wraps the rest.** Express's `next()` returns before an async controller has
 finished, so `try { await next() } finally { flush() }` would flush too early. Instead,
 `JourneySaveBackMiddleware` wraps `res.end` so the response waits for the flush, and also flushes
 on `close` for an aborted connection; the flush runs exactly once either way. Nothing downstream
@@ -402,7 +402,7 @@ expressInstance.locals.url = (path: string, query?: Record<string, string>) =>
 expressInstance.locals.money = (cents: number) => formatMoney(cents);
 ```
 
-Values that do vary per request are set on `res.locals` by `TemplateGlobalsMiddleware` (slot 9).
+Values that do vary per request are set on `res.locals` by `TemplateGlobalsMiddleware` (slot 10).
 
 **EJS has no template inheritance** — only `<%- include('partial', data) %>`. Every page template
 includes the shared head and footer partials itself and passes the locals they need

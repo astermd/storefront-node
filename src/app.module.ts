@@ -5,6 +5,7 @@ import { AttributionMiddleware } from './middleware/attribution.middleware';
 import { CanonicalUrlMiddleware } from './middleware/canonical-url.middleware';
 import { CsrfMiddleware } from './middleware/csrf.middleware';
 import { JourneySaveBackMiddleware } from './middleware/journey-save-back.middleware';
+import { PageViewMiddleware } from './middleware/page-view.middleware';
 import { RetiredSessionMiddleware } from './middleware/retired-session.middleware';
 import { SeoMiddleware } from './middleware/seo.middleware';
 import { SessionMiddleware } from './middleware/session.middleware';
@@ -54,6 +55,7 @@ import { VerifyModule } from './routes/verify/verify.module';
     SessionMiddleware,
     RetiredSessionMiddleware,
     AttributionMiddleware,
+    PageViewMiddleware,
     CsrfMiddleware,
     JourneySaveBackMiddleware,
     StepGuardMiddleware,
@@ -79,6 +81,9 @@ export class AppModule implements NestModule {
         SessionMiddleware,
         RetiredSessionMiddleware,
         AttributionMiddleware,
+        // Inside attribution, which puts the analytics session on the request, and outside
+        // everything that can redirect: it reports the page the visitor was actually shown.
+        PageViewMiddleware,
         CsrfMiddleware,
         JourneySaveBackMiddleware, // wraps everything after it, including StepGuardMiddleware
         StepGuardMiddleware,

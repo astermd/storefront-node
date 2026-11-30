@@ -8,6 +8,7 @@ import { CartLine } from '../domain/cart-line';
 import { CartOutcome } from '../domain/cart-outcome';
 import { CartRules } from '../domain/cart-rules';
 import { ProductCatalog, ProductVariant } from '../domain/product-catalog';
+import { NullVerificationGateway } from '../emr/null-verification-gateway';
 import { VerificationGateway } from '../emr/verification-gateway';
 import { TeleformSource } from '../forms/teleform-source';
 import { AnswerSet } from '../forms/answer-set';
@@ -43,6 +44,7 @@ import { CheckoutBumpViewModel, CheckoutLineViewModel, CheckoutPlanViewModel, Ch
 import { ConsentRecord } from './consent-record';
 import { Consents } from './consents';
 import { IdempotencyKey } from './idempotency-key';
+import { LeadConsentSync } from './lead-consent-sync';
 import { OrderBumps } from './order-bumps';
 import { OrderRecorder } from './order-recorder';
 import { PostChargeGuard } from './post-charge-guard';
@@ -54,6 +56,15 @@ import { Totals } from './totals';
 /** Local event-name vocabulary for `JourneyState.emrEvents`'s dedup marker — inert while `CHECKOUT_EVENT_REPORTER` is Null-only. */
 const CHECKOUT_VISITED_EVENT = 'checkout_visited';
 const ORDER_DECLINED_EVENT = 'order_declined';
+const ADDED_SHIPPING_INFO_EVENT = 'added_shipping_info';
+const ADDED_PAYMENT_INFO_EVENT = 'added_payment_info';
+
+/**
+ * The fields that make up the shipping half of the form: complete and well-formed, they are what
+ * `added_shipping_info` reports. Contact details are not among them — they belong to the buyer, not
+ * to where the order goes.
+ */
+const SHIPPING_FIELDS = ['first_name', 'last_name', 'address_line', 'city', 'territory', 'postal_code'];
 
 /**
  * The checkout page's whole decision
@@ -139,6 +150,7 @@ export class CheckoutService {
     private readonly settlement: SettlementPolicy,
     @Inject(REQUEST) private readonly request: Request,
     @Optional() clock?: () => string,
+    @Optional() private readonly leadConsent?: LeadConsentSync,
   ) {
     this.clock = clock ?? (() => new Date().toISOString());
   }
@@ -279,6 +291,15 @@ export class CheckoutService {
     if (state !== null) {
       state.consents = recorded.records.map((record) => record.toArray() as JourneyState['consents'][number]);
     }
+
+    // 4a. The form validated, so both halves of it have been filled in. Reported here, before
+    //     anything is charged, so the EMR hears the detail events ahead of the order event this
+    //     request may send. The shipping one normally went out from the page as the address was
+    //     completed; a buyer without JavaScript reaches this line first.
+    await this.reportShippingInfo(cart, state, totals);
+    await this.reportDetailOnce(state, ADDED_PAYMENT_INFO_EVENT, () =>
+      this.events.addedPaymentInfo(journeyStore.sessionUuid(), totals, CheckoutService.productIdFor(cart), credential.kind),
+    );
 
     // 5. `[13.37]`: the claim, and the sent marker below it, are the last two things that can fail
     //    before money moves.
@@ -618,6 +639,58 @@ export class CheckoutService {
     return outcome;
   }
 
+  /**
+   * The page says the shipping half of the form is complete; report it once when the server agrees.
+   *
+   * Checked here rather than trusted, against the same rules the submit applies, so a request that
+   * names a half-typed address reports nothing. The deliverability check is left out on purpose: it
+   * is a round trip to the EMR, and this runs while the buyer is still typing.
+   */
+  async shippingInfoCompleted(buyer: BuyerDetails): Promise<void> {
+    const cart = this.cartStoreFactory.get().currentCart();
+    if (cart.isEmpty()) return;
+
+    const errors = await BuyerValidator.validate(buyer, new NullVerificationGateway());
+    if (SHIPPING_FIELDS.some((field) => errors[field] !== undefined)) return;
+
+    const state = this.journeyStoreFactory.get().currentState();
+    await this.reportShippingInfo(cart, state, Totals.of(cart.subtotalCents(), Promotion.fromArray(state?.promotion ?? null)));
+  }
+
+  private async reportShippingInfo(cart: Cart, state: JourneyState | null, totals: Totals): Promise<void> {
+    await this.reportDetailOnce(state, ADDED_SHIPPING_INFO_EVENT, () =>
+      this.events.addedShippingInfo(this.journeyStoreFactory.get().sessionUuid(), totals, CheckoutService.productIdFor(cart)),
+    );
+  }
+
+  /**
+   * Once per journey, through the deduplication `checkout_visited` uses and for the same reason: a
+   * retried card or a re-typed address is the same step completed again, not a new one. The mark is
+   * written whether or not the report reached the EMR, as the visit's is.
+   */
+  private async reportDetailOnce(state: JourneyState | null, event: string, report: () => Promise<void>): Promise<void> {
+    if (state !== null && state.hasEmrEvent(event)) return;
+
+    await report();
+    state?.recordEmrEvent(event);
+  }
+
+  /**
+   * The product a checkout is for, in the EMR's terms: the first prescription line, which is what
+   * the visit was for, and otherwise the first line that carries an EMR id at all.
+   */
+  private static productIdFor(cart: Cart): string | null {
+    let fallback: string | null = null;
+
+    for (const line of cart.lines()) {
+      if (line.emrProductId === null || line.emrProductId === '') continue;
+      if (line.kind === 'rx' && !line.isChild()) return line.emrProductId;
+      fallback ??= line.emrProductId;
+    }
+
+    return fallback;
+  }
+
   /** Keeps what the buyer has typed, so a sub-action does not cost them the form (`[27.10]`). */
   rememberBuyer(buyer: BuyerDetails): void {
     // The stored buyer is the one the pending payment was sent for, and the order is finished
@@ -676,6 +749,14 @@ export class CheckoutService {
     }
 
     await this.postCharge.run('record_order', reference, () => this.orders.record(envelope, outcome, credential, consents, this.adapter.capabilities().providerCategory));
+    // The consent answers reach the buyer's lead on the platform, creating the lead when no intake
+    // form did. After the order is recorded so a slow or failing platform call can never cost the
+    // local record.
+    const sessionUuid = journeyStore.sessionUuid();
+    const leadConsent = this.leadConsent;
+    if (leadConsent !== undefined && state !== null && sessionUuid !== null) {
+      await this.postCharge.run('sync_lead_consent', reference, () => leadConsent.sync(sessionUuid, state, BuyerDetails.fromSubmitted(state.buyer), consents));
+    }
     await this.postCharge.run('report_order_placed', reference, () =>
       this.events.orderPlaced(journeyStore.sessionUuid(), totals, CheckoutService.PAYMENT_METHOD, [reference], payment),
     );

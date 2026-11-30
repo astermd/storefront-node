@@ -55,7 +55,7 @@ const scripts = '<script src="' + asset('checkout.js') + '" defer></script>' + p
           right now, with no script involved ([27.10], [8.7]). They used to be sibling forms posting
           only their own field, and every one of them overwrote the buyer's stored details with
           blanks. %>
-      <form id="checkout-form" data-checkout-form method="post" action="<%= url('/checkout') %>" novalidate>
+      <form id="checkout-form" data-checkout-form data-shipping-url="<%= url('/checkout/shipping') %>" method="post" action="<%= url('/checkout') %>" novalidate>
         <% if (csrf_token) { %><input type="hidden" name="_csrf" value="<%= csrf_token %>" /><% } %>
 
         <%# Pressing Enter in a text field submits a form's *first* submit button, wherever the cursor

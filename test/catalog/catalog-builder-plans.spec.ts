@@ -104,6 +104,78 @@ describe('CatalogBuilder plans', () => {
   });
 });
 
+describe('CatalogBuilder plan-only products', () => {
+  const SUB_ID = 'sub01xxxxxxxxxxxxxxxxxxxxx';
+
+  /** A `subscriptions[]` row as Channel Details returns it: the plan's product embedded beside the plan. */
+  function subscriptionRow(product: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      plan_id: 'plan-a',
+      type: 'subscription',
+      product: {
+        status: 1,
+        visibility: 'Public',
+        _id: SUB_ID,
+        name: 'Subscription Product',
+        type: 'subscription',
+        variants: [
+          { _id: 'variantA', name: '1mg', default_price: 100 },
+          { _id: 'variantB', name: '2mg', default_price: 120 },
+        ],
+        ...product,
+      },
+      product_mappings: [],
+    };
+  }
+
+  function subRow(planId: string, variantId: string, cents: number): PlanRow {
+    return row({ plan_id: planId, product_id: SUB_ID, variant_id: variantId, first_payment_cents: cents });
+  }
+
+  function build(products: unknown[], subscriptions: unknown[], plans: PlanRow[] = []) {
+    return CatalogBuilder.build({ _id: 'chan01', name: 'Channel', products, subscriptions }, 'USD', plans).products;
+  }
+
+  it('builds a product sold only through a plan with only its planned variants', () => {
+    const products = build([], [subscriptionRow()], [subRow('plan-a', 'variantA', 10000)]);
+
+    expect(Object.keys(products)).toEqual(['sub01x-subscription-product']);
+    const product = products['sub01x-subscription-product'];
+    expect(product.emr_product_id).toBe(SUB_ID);
+    // The channel never offered 2mg one-off.
+    expect(product.variants!.map((v) => v.id)).toEqual(['variantA']);
+    expect(product.variants![0].plan?.id).toBe('plan-a');
+    expect(product.price_cents).toBe(10000);
+  });
+
+  it('builds a product the channel also lists once, from its listing', () => {
+    const listed = { product: (subscriptionRow().product as Record<string, unknown>), product_mappings: [], add_ons: [] };
+
+    const products = build([listed], [subscriptionRow()], [subRow('plan-a', 'variantA', 10000)]);
+
+    expect(Object.keys(products)).toHaveLength(1);
+    expect(products['sub01x-subscription-product'].variants!.map((v) => v.id)).toEqual(['variantA', 'variantB']);
+  });
+
+  it('builds an unlisted product several plans sell once', () => {
+    const products = build([], [subscriptionRow(), subscriptionRow()], [subRow('plan-a', 'variantA', 10000), subRow('plan-b', 'variantB', 12000)]);
+
+    expect(Object.keys(products)).toHaveLength(1);
+    expect(products['sub01x-subscription-product'].variants!.map((v) => v.id)).toEqual(['variantA', 'variantB']);
+  });
+
+  it('does not build an unlisted product with no usable plan', () => {
+    // No plans is what the sync passes for a provider that takes none.
+    expect(build([], [subscriptionRow()])).toEqual({});
+  });
+
+  it('does not build an unlisted product that is inactive or not public', () => {
+    for (const product of [{ status: 0 }, { visibility: 'Private' }]) {
+      expect(build([], [subscriptionRow(product)], [subRow('plan-a', 'variantA', 10000)])).toEqual({});
+    }
+  });
+});
+
 describe('ThemeSyncCommand.sellablePlans', () => {
   it('sells plans on a Stripe channel', () => {
     expect(ThemeSyncCommand.PLAN_PROVIDERS).toEqual(['stripe']);

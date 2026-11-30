@@ -38,6 +38,13 @@ export interface AppConfig {
      * so a future real integration is a provider swap, not a rewiring.
      */
     analytics: boolean;
+    /**
+     * How each page is named in the EMR's `page_view` events, by the exact path it is served at.
+     * The funnel's own steps and product pages are classified by `PageViewMiddleware`; list content
+     * pages here so they report as `cms`, and anything unlisted reports as `other`. Accepted values:
+     * home, product, cart, intake, checkout, upsell, thank_you, cms, other.
+     */
+    pageTypes: Record<string, string>;
   };
   attribution: {
     payloadParam: string;
@@ -135,6 +142,12 @@ export function loadAppConfig(env: NodeJS.ProcessEnv): AppConfig {
       // suite, with no separate on/off knob — never trust a stray config value to keep a test
       // run off the network.
       analytics: !isTest,
+      pageTypes: {
+        '/': 'home',
+        '/terms/': 'cms',
+        '/privacy/': 'cms',
+        '/telehealth-consent/': 'cms',
+      },
     },
 
     attribution: {

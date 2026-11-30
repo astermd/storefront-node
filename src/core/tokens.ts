@@ -13,6 +13,7 @@
  */
 export const SESSION_GATEWAY = Symbol('SessionGateway');
 export const CART_GATEWAY = Symbol('CartGateway');
+export const SESSION_EVENT_GATEWAY = Symbol('SessionEventGateway');
 export const EMR_VERIFICATION_GATEWAY = Symbol('EmrVerificationGateway');
 export const TELEFORM_GATEWAY = Symbol('TeleformGateway');
 export const INTAKE_GATEWAY = Symbol('IntakeGateway');
