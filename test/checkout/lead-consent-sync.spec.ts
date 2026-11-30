@@ -76,7 +76,7 @@ describe('Consents lead fields', () => {
 });
 
 describe('LeadConsentSync', () => {
-  function sync(gateway: LeadGateway, rows = MAPPED) {
+  function sync(gateway: LeadGateway, rows: Array<Record<string, unknown>> = MAPPED) {
     const { log, lines } = capturedLog();
     const set = consents(rows);
     return { service: new LeadConsentSync(new LeadWriter(gateway, new RecordMapper(log), log), gateway, set, log), set, lines };
