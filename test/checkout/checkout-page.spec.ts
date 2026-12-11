@@ -74,6 +74,56 @@ describe('checkout page renders', () => {
     expect(html).toContain('name="plan[semaglutide]"');
   });
 
+  it('marks the figures a discount code changes, so checkout.js can update them without a reload', () => {
+    const promotion = new Promotion('SAVE10', 1000, null, { semaglutide: 1000 });
+    const checkout = new CheckoutViewModel(
+      {},
+      {},
+      null,
+      Totals.of(15000, promotion),
+      [{ slug: 'semaglutide', name: 'Semaglutide', quantity: 1, unit_price_cents: 15000, line_total_cents: 15000, discount_cents: 1000, total_cents: 14000, variant_name: null, image: null, is_free: false, is_child: false }],
+      [],
+      null,
+      [],
+      promotionCapableCapabilities,
+      promotion,
+      'USD',
+      1,
+    );
+
+    const html = render({ ...baseGlobals, noindex: true, checkout });
+
+    expect(html).toMatch(/data-line="semaglutide">\s*<span data-line-original[^>]*>\$150\.00<\/span>\s*<span data-line-total>\$140\.00<\/span>/);
+    expect(html).toMatch(/<div data-promo-applied[^>]*>/);
+    expect(html).not.toMatch(/<div data-promo-applied[^>]*hidden/);
+    expect(html).toContain('data-promo-remove');
+    expect(html).toMatch(/<span data-total>\$140\.00<\/span>/);
+    expect(html).toMatch(/data-promo-message="error" id="checkout-error-discount_code"[^>]*hidden/);
+  });
+
+  it('renders the applied-code row and the discount row hidden when no code is on the order', () => {
+    const checkout = new CheckoutViewModel(
+      {},
+      {},
+      null,
+      Totals.of(15000, null),
+      [{ slug: 'semaglutide', name: 'Semaglutide', quantity: 1, unit_price_cents: 15000, line_total_cents: 15000, discount_cents: 0, total_cents: 15000, variant_name: null, image: null, is_free: false, is_child: false }],
+      [],
+      null,
+      [],
+      promotionCapableCapabilities,
+      null,
+      'USD',
+      1,
+    );
+
+    const html = render({ ...baseGlobals, noindex: true, checkout });
+
+    expect(html).toMatch(/<div data-promo-applied[^>]*hidden/);
+    expect(html).toMatch(/<div data-total-discount-row[^>]*hidden/);
+    expect(html).toMatch(/<span data-line-original[^>]*hidden/);
+  });
+
   it('renders one plan picker per prescription, each naming its own line, plus the post-checkout note', () => {
     const totals = Totals.of(20000, null);
     const tadalafilPlan = { slug: 'tadalafil', name: 'Tadalafil', chosen: null, options: [{ id: 'plan-a', name: 'Plan A', price_cents: 5000 }] };

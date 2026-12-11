@@ -8,6 +8,7 @@ import { CartMirror } from '../../emr/cart-mirror';
 import { CartStoreFactory } from '../../journey/cart-store-factory';
 import { JourneyStoreFactory } from '../../journey/journey-store-factory';
 import { PaymentCredential } from '../../payment/payment-credential';
+import { formatMoney } from '../../support/format-money';
 import { RequestContext } from '../../support/request-context';
 import { ApplyPromoDto } from './dto/apply-promo.dto';
 import { BuyerContactFieldsDto } from './dto/buyer-contact-fields.dto';
@@ -30,6 +31,9 @@ const CHECKOUT_PATH = '/checkout/';
  * a promo apply, a promo remove and a plan switch each repost the buyer's typed contact details,
  * store them in journey state on the way through, and answer with a **303 See Other** back to
  * `/checkout/`.
+ *
+ * The two promo actions also answer a script: a request that accepts `application/json` gets the
+ * re-priced summary as JSON instead of the 303 (`pricing()`), so a code applies without a reload.
  *
  * `submit()` is the one method that does not always redirect. A decline, a geo block and a failed
  * validation all re-render the page at 200 with the cart intact and the form re-filled (`[13.30]`,
@@ -131,6 +135,12 @@ export class CheckoutController {
     this.checkout.rememberBuyer(BuyerDetails.fromSubmitted(body as unknown as Record<string, unknown>));
 
     const outcome = await this.checkout.applyPromotion(body.discount_code ?? '', RequestContext.fromRequest(req));
+
+    if (CheckoutController.wantsJson(req)) {
+      CheckoutController.pricing(res, await this.checkout.view(), outcome.accepted, outcome.notice);
+      return;
+    }
+
     if (outcome.notice !== null) {
       this.cartStoreFactory.get().flash(outcome.notice);
     }
@@ -140,9 +150,14 @@ export class CheckoutController {
 
   /** `[13.13]`: removing the code removes the discount, and nothing else. */
   @Post('promo/remove')
-  removePromo(@Body() body: ApplyPromoDto, @Res() res: Response): void {
+  async removePromo(@Body() body: ApplyPromoDto, @Req() req: Request, @Res() res: Response): Promise<void> {
     this.checkout.rememberBuyer(BuyerDetails.fromSubmitted(body as unknown as Record<string, unknown>));
     this.checkout.removePromotion();
+
+    if (CheckoutController.wantsJson(req)) {
+      CheckoutController.pricing(res, await this.checkout.view(), true, null);
+      return;
+    }
 
     res.redirect(303, CHECKOUT_PATH);
   }
@@ -215,6 +230,50 @@ export class CheckoutController {
     }
 
     res.redirect(303, CHECKOUT_PATH);
+  }
+
+  /** A script asking for the answer as data rather than a page to go to. */
+  private static wantsJson(req: Request): boolean {
+    return (req.get('accept') ?? '').includes('application/json');
+  }
+
+  /**
+   * The summary a discount code changes, as JSON. Every figure is formatted as the page renders it,
+   * so the script only puts text in place. `accepted` says whether `notice` is good news; `applied`
+   * says whether a code is on the order now (a refused second code can leave the first applied).
+   */
+  private static pricing(res: Response, view: CheckoutViewModel, accepted: boolean, notice: string | null): void {
+    const totals = view.totals;
+
+    res
+      .status(200)
+      .set('Cache-Control', 'no-store')
+      .json({
+        accepted,
+        applied: view.promotion !== null,
+        notice: notice ?? view.notice,
+        promotion: view.promotion === null ? null : { code: view.promotion.code },
+        lines: view.lines.map((line) => ({
+          slug: line.slug,
+          name: line.name,
+          quantity: line.quantity,
+          line_total_cents: line.line_total_cents,
+          line_total: formatMoney(line.line_total_cents),
+          discount_cents: line.discount_cents,
+          discount: formatMoney(line.discount_cents),
+          total_cents: line.total_cents,
+          total: line.is_free ? 'Free' : formatMoney(line.total_cents),
+        })),
+        totals: {
+          currency: view.currency,
+          subtotal_cents: totals.subtotalCents,
+          subtotal: formatMoney(totals.subtotalCents),
+          discount_cents: totals.discountCents,
+          discount: formatMoney(totals.discountCents),
+          total_cents: totals.totalCents,
+          total: formatMoney(totals.totalCents),
+        },
+      });
   }
 
   private async render(res: Response, view: CheckoutViewModel): Promise<void> {

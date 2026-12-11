@@ -156,6 +156,146 @@
 
   var discountBox = document.getElementById('checkout-discount');
 
+  // ---- Discount code without a reload ------------------------------------
+  // Apply and Remove post the form as the native button would, asking for
+  // JSON: the server answers with every line's price after the code and the
+  // totals, already formatted, so this only puts text in place. Pay Now prices
+  // the code again on the server whatever is shown here. Anything unexpected
+  // falls back to the native post.
+  var promoBusy = false;
+  var native = false;
+  var canPromo = typeof window.fetch === 'function' && typeof form.requestSubmit === 'function';
+
+  function text(selector, value, scope) {
+    var node = (scope || document).querySelector(selector);
+    if (node) node.textContent = value;
+  }
+
+  function show(selector, visible) {
+    document.querySelectorAll(selector).forEach(function (node) {
+      node.hidden = !visible;
+    });
+  }
+
+  /** One message under the code box, or none: `kind` is 'success' or 'error'. */
+  function message(kind, value) {
+    var error = kind === 'error' && !!value;
+
+    text('[data-promo-message-text]', kind === 'success' ? value : '');
+    show('[data-promo-message="success"]', kind === 'success' && !!value);
+    text('[data-promo-message="error"]', error ? value : '');
+    show('[data-promo-message="error"]', error);
+
+    if (!discountBox) return;
+    if (error) {
+      discountBox.setAttribute('aria-invalid', 'true');
+      discountBox.setAttribute('aria-describedby', 'checkout-error-discount_code');
+    } else {
+      discountBox.removeAttribute('aria-invalid');
+      discountBox.removeAttribute('aria-describedby');
+    }
+  }
+
+  /** The Apply or Remove button and the figures it changes, busy or not. */
+  function busy(button, on) {
+    var label = button && button.querySelector('[data-busy-text]');
+    if (button && label) {
+      if (on) {
+        button.setAttribute('data-idle-label', label.textContent);
+        label.textContent = button.getAttribute('data-busy-label') || label.textContent;
+        button.setAttribute('aria-busy', 'true');
+        button.setAttribute('aria-disabled', 'true');
+      } else {
+        label.textContent = button.getAttribute('data-idle-label') || label.textContent;
+        button.removeAttribute('aria-busy');
+        button.removeAttribute('aria-disabled');
+      }
+    }
+
+    document.querySelectorAll('[data-promo-busy]').forEach(function (node) {
+      if (on) node.setAttribute('aria-busy', 'true');
+      else node.removeAttribute('aria-busy');
+    });
+  }
+
+  function render(pricing) {
+    pricing.lines.forEach(function (line) {
+      var row = document.querySelector('[data-line="' + CSS.escape(line.slug) + '"]');
+      if (!row) return;
+      text('[data-line-total]', line.total, row);
+      text('[data-line-original]', line.line_total, row);
+      var original = row.querySelector('[data-line-original]');
+      if (original) original.hidden = line.discount_cents === 0;
+    });
+
+    var code = pricing.promotion ? pricing.promotion.code : '';
+    text('[data-promo-code]', code);
+    show('[data-promo-applied]', pricing.applied);
+
+    text('[data-total-subtotal]', pricing.totals.subtotal);
+    text('[data-total-discount]', '\u2212' + pricing.totals.discount);
+    text('[data-total-discount-code]', code ? ' \u2022 ' + code : '');
+    show('[data-total-discount-row]', pricing.totals.discount_cents > 0);
+    text('[data-total]', pricing.totals.total);
+
+    message(pricing.accepted ? 'success' : 'error', pricing.notice || '');
+
+    // The provider's card form is told the new amount (payment-<provider>.js).
+    var surface = document.getElementById('payment-provider-surface');
+    if (surface) surface.setAttribute('data-amount', String(pricing.totals.total_cents));
+    form.dispatchEvent(new CustomEvent('checkout:totals', { detail: { amountCents: pricing.totals.total_cents } }));
+  }
+
+  function promo(submitter) {
+    var url = submitter.formAction;
+    var removing = submitter.hasAttribute('data-promo-remove');
+    // Enter in the box arrives through the hidden default button, so the
+    // spinner goes on the visible button for the same action.
+    var button = removing
+      ? form.querySelector('[data-promo-remove]')
+      : form.querySelector('[data-promo-apply]:not([data-default-guard])');
+
+    promoBusy = true;
+    message(null, '');
+    busy(button, true);
+
+    function settle() {
+      promoBusy = false;
+      busy(button, false);
+    }
+
+    fetch(url, {
+      method: 'POST',
+      body: new URLSearchParams(new FormData(form)),
+      headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch' },
+      credentials: 'same-origin'
+    }).then(function (response) {
+      if (!response.ok) return Promise.reject(response.status);
+      return response.json();
+    }).then(function (pricing) {
+      if (!pricing || !pricing.totals || !Array.isArray(pricing.lines)) {
+        return Promise.reject('not the summary');
+      }
+
+      settle();
+      render(pricing);
+
+      // An applied code empties the box and moves to its Remove button; a
+      // refused one keeps what was typed, so a typo is one edit away.
+      if (pricing.applied && !removing) {
+        if (discountBox) discountBox.value = '';
+        var remove = form.querySelector('[data-promo-remove]');
+        if (remove) remove.focus();
+      } else if (discountBox) {
+        discountBox.focus();
+      }
+    }).catch(function () {
+      settle();
+      native = true;
+      form.requestSubmit(submitter);
+    });
+  }
+
   form.addEventListener('submit', function (event) {
     // Which button was pressed is the whole question here, and `submitter` is
     // the only thing that answers it. Where it is missing the guard sits out
@@ -173,6 +313,14 @@
       if (submitter.getAttribute('aria-hidden') !== 'true') discountBox.focus();
       return;
     }
+
+    var isPromo = submitter.hasAttribute('data-promo-apply') || submitter.hasAttribute('data-promo-remove');
+    if (isPromo && canPromo && !native) {
+      event.preventDefault();
+      if (!promoBusy) promo(submitter);
+      return;
+    }
+    native = false;
 
     if (submitter === pay) {
       // Second click on an already-busy Pay Now: swallowed here rather than by
