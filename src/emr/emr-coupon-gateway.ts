@@ -97,7 +97,51 @@ export class EmrCouponGateway implements CouponGateway {
       return PromotionQuote.rejected(code, 'unreadable');
     }
 
-    return PromotionQuote.accepted(code, discount, couponId);
+    return PromotionQuote.accepted(code, discount, couponId, this.lineDiscounts(data.items, lines, discount));
+  }
+
+  /**
+   * How the EMR spread the discount across the lines, by line slug, or none. An answer that names a
+   * line the cart lacks, or whose parts do not add up to the discount, falls back to the total alone.
+   */
+  private lineDiscounts(items: unknown, lines: OrderLine[], total: number): Record<string, number> {
+    if (!Array.isArray(items) || items.length === 0) return {};
+
+    const discounts: Record<string, number> = {};
+    for (const item of items) {
+      const entry = item !== null && typeof item === 'object' ? (item as Record<string, unknown>) : null;
+      const cents = entry?.discount_cents;
+      const line = entry === null ? null : EmrCouponGateway.lineNamedBy(entry, lines);
+
+      if (typeof cents !== 'number' || !Number.isInteger(cents) || cents < 0 || line === null) {
+        this.log.warning('coupon.unmatched_lines', { lines: lines.length, items: items.length });
+        return {};
+      }
+
+      discounts[line.slug] = (discounts[line.slug] ?? 0) + cents;
+    }
+
+    const sum = Object.values(discounts).reduce((a, b) => a + b, 0);
+    if (sum !== total) {
+      this.log.warning('coupon.unmatched_lines', { discount_cents: total, lines_cents: sum });
+      return {};
+    }
+
+    return discounts;
+  }
+
+  /** The cart line an answered item names, by the ids `items()` sent: a plan line by plan, others by product and variant. */
+  private static lineNamedBy(item: Record<string, unknown>, lines: OrderLine[]): OrderLine | null {
+    for (const line of lines) {
+      if (line.planId !== null) {
+        if (item.plan_id === line.planId) return line;
+        continue;
+      }
+
+      if (item.product_id === line.emrProductId && item.variant_id === line.emrVariantId) return line;
+    }
+
+    return null;
   }
 
   available(): boolean {

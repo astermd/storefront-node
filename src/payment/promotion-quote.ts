@@ -12,10 +12,12 @@ export class PromotionQuote {
     public readonly notice: string | null = null,
     /** The pricing system's own id for the code, for a provider whose order names the discount by it rather than by the code. */
     public readonly reference: string | null = null,
+    /** Line slug → that line's share of the discount, when the provider gave one that adds up to the total. */
+    public readonly lineDiscounts: Record<string, number> = {},
   ) {}
 
-  static accepted(code: string, discountCents: number, reference: string | null = null): PromotionQuote {
-    return new PromotionQuote(code, true, Math.max(0, discountCents), null, null, reference);
+  static accepted(code: string, discountCents: number, reference: string | null = null, lineDiscounts: Record<string, number> = {}): PromotionQuote {
+    return new PromotionQuote(code, true, Math.max(0, discountCents), null, null, reference, lineDiscounts);
   }
 
   static rejected(code: string, reason: string, notice: string | null = null): PromotionQuote {
