@@ -93,6 +93,8 @@ export class FieldViewModel {
       error_id: error === null ? null : `intake-error-${field.name}`,
       alert_type: FieldViewModel.alertType(field),
       alert_text: FieldViewModel.optionalText(field.properties.alertText),
+      // A paragraph's text lives in `paragraphContent`; the builder labels every paragraph "Information".
+      paragraph_text: field.type === 'paragraph' ? FieldViewModel.optionalText(field.properties.paragraphContent) : null,
       category: field.type === 'bmi' ? FieldViewModel.optionalText(composite[`${field.name}_category`]) : null,
       image_url: field.type === 'image' ? FieldViewModel.imageUrl(field) : null,
       button_action: field.type === 'button' ? FieldViewModel.buttonAction(field.properties.buttonAction, field.label) : null,
