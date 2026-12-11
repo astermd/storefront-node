@@ -47,55 +47,103 @@
   // The card box used to accept an unbounded string, so a buyer could type
   // their number twice and only find out at the provider. This caps what can
   // be typed and groups the digits the way a card is printed; the enforced
-  // rule is the server's ({@see AsterMD\Storefront\Checkout\CardNumber}),
+  // rule is the server's (src/checkout/card-number.ts),
   // because a script that never runs must not be what stands between a
   // malformed number and a charge attempt.
   //
   // No Luhn check here either, for the reason the server does not do one:
   // providers issue sandbox numbers that fail it on purpose.
+  /**
+   * Replace a field's value with its formatted form, keeping the caret beside
+   * the same digit. A caret that was at the end stays at the end, so an
+   * inserted separator is stepped over.
+   */
+  function reformat(input, formatted) {
+    if (formatted === input.value) return;
+
+    var atEnd = (input.selectionStart || 0) >= input.value.length;
+    var before = input.value.slice(0, input.selectionStart || 0).replace(/\D/g, '').length;
+    input.value = formatted;
+
+    var caret = formatted.length;
+    if (!atEnd) {
+      caret = 0;
+      for (var seen = 0; caret < formatted.length && seen < before; caret++) {
+        if (/\d/.test(formatted[caret])) seen++;
+      }
+    }
+    input.setSelectionRange(caret, caret);
+  }
+
   var cardNumber = document.getElementById('checkout-card-number');
   if (cardNumber) {
     // American Express prints 15 digits as 4-6-5 and everything else groups in
     // fours. 34 and 37 are Amex's issuer identifiers -- the only two.
     var AMEX = /^3[47]/;
 
-    cardNumber.addEventListener('input', function () {
+    var formatCardNumber = function () {
       var digits = cardNumber.value.replace(/\D/g, '').slice(0, 19);
       var groups = AMEX.test(digits)
         ? [digits.slice(0, 4), digits.slice(4, 10), digits.slice(10, 15)]
         : digits.match(/.{1,4}/g) || [];
-      var formatted = groups.filter(Boolean).join(' ');
 
-      if (formatted === cardNumber.value) return;
+      reformat(cardNumber, groups.filter(Boolean).join(' '));
+    };
 
-      // Typing in the middle of a number would otherwise throw the caret to
-      // the end on every keystroke. Counting the digits before the caret and
-      // putting it back after the same digit survives the regrouping.
-      var before = cardNumber.value.slice(0, cardNumber.selectionStart || 0).replace(/\D/g, '').length;
-      cardNumber.value = formatted;
+    // Rewriting the value while a key is down cancels the browser's key
+    // repeat, so a held digit stopped at the first inserted space. Grouping
+    // waits for the key to come up; a paste or autofill is grouped at once,
+    // and a value past nineteen digits is cut back immediately.
+    var keyDown = false;
 
-      var caret = 0;
-      for (var seen = 0; caret < formatted.length && seen < before; caret++) {
-        if (/\d/.test(formatted[caret])) seen++;
-      }
-      cardNumber.setSelectionRange(caret, caret);
+    cardNumber.addEventListener('keydown', function () { keyDown = true; });
+    cardNumber.addEventListener('keyup', function () {
+      keyDown = false;
+      formatCardNumber();
+    });
+    cardNumber.addEventListener('blur', function () {
+      keyDown = false;
+      formatCardNumber();
+    });
+    cardNumber.addEventListener('input', function () {
+      if (!keyDown || cardNumber.value.replace(/\D/g, '').length > 19) formatCardNumber();
     });
   }
 
-  // Same reasoning as the card number above: the expiry and CVC boxes used to
-  // accept an unbounded string (a four-digit year, a seven-digit "security
-  // code"), and the server has no opinion on either shape — the provider is
-  // the one place that actually knows what a valid expiry or CVC is. This
-  // only keeps what is typed inside what a real card ever prints, so a buyer
-  // can see they made a typo before submitting rather than after a decline.
+  // The expiry is written as the label prints it, `MM / YY`, with the
+  // separator supplied as soon as the month is complete. The server parses
+  // `/`, `-` or a space between the halves and a two- or four-digit year, so
+  // this only shapes the typing.
   var cardExpiry = document.getElementById('checkout-card-expiry');
   if (cardExpiry) {
-    cardExpiry.addEventListener('input', function () {
-      var digits = cardExpiry.value.replace(/\D/g, '').slice(0, 4);
-      var formatted = digits.length > 2 ? digits.slice(0, 2) + ' / ' + digits.slice(2) : digits;
+    cardExpiry.addEventListener('input', function (event) {
+      var raw = cardExpiry.value;
+      var month;
+      var year;
 
-      if (formatted === cardExpiry.value) return;
-      cardExpiry.value = formatted;
+      // A value that already has a separator in it (a paste, `cc-exp`
+      // autofill, a typed slash) is split there. A four-digit year keeps its
+      // last two digits; a third digit typed onto a complete year is dropped.
+      var split = /^\s*(\d{1,2})\s*[\/\-\s]+\s*(\d{0,4})\s*$/.exec(raw);
+      if (split && /[\/\-]/.test(raw)) {
+        month = split[1].length === 1 ? '0' + split[1] : split[1];
+        year = split[2].length === 4 ? split[2].slice(2) : split[2].slice(0, 2);
+      } else {
+        var digits = raw.replace(/\D/g, '').slice(0, 4);
+        // No month starts with 2-9, so that digit is the whole month.
+        if (/^[2-9]/.test(digits)) digits = '0' + digits.slice(0, 3);
+        month = digits.slice(0, 2);
+        year = digits.slice(2);
+      }
+
+      // The separator appears once the month is complete, except while
+      // deleting, where re-adding it would make it impossible to backspace over.
+      var deleting = /^delete/.test(event.inputType || '');
+      var formatted = month.length === 2 && (year !== '' || !deleting)
+        ? month + ' / ' + year
+        : month;
+
+      reformat(cardExpiry, formatted);
     });
   }
 
