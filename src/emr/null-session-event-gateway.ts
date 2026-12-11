@@ -9,5 +9,5 @@ import { SessionEventGateway } from './session-event-gateway';
 export class NullSessionEventGateway implements SessionEventGateway {
   async pageView(): Promise<void> {}
 
-  async beginIdentityVerification(): Promise<void> {}
+  async identityVerificationInitiated(): Promise<void> {}
 }

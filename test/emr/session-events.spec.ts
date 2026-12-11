@@ -35,9 +35,19 @@ describe('EmrSessionEventGateway', () => {
     const create = jest.fn().mockResolvedValue(response({}));
     const gateway = new EmrSessionEventGateway(fakeClients({ sessionEvents: { create } }), capturedLog().log);
 
-    await gateway.beginIdentityVerification(SESSION);
+    await gateway.identityVerificationInitiated(SESSION);
 
-    expect(create).toHaveBeenCalledWith({ session: SESSION, event: SessionEvent.BeginIdentityVerification });
+    expect(create).toHaveBeenCalledWith({ session: SESSION, event: 'identity_verification_initiated' });
+  });
+
+  it('treats a repeat the EMR already holds as success, without logging a failure', async () => {
+    const { log, lines } = capturedLog();
+    const create = jest.fn().mockRejectedValue(apiError(304, ''));
+    const gateway = new EmrSessionEventGateway(fakeClients({ sessionEvents: { create } }), log);
+
+    await expect(gateway.identityVerificationInitiated(SESSION)).resolves.toBeUndefined();
+
+    expect(lines).toEqual([]);
   });
 
   it('swallows a refusal and logs it by class and status, never by message', async () => {
@@ -81,7 +91,7 @@ describe('PageViewMiddleware', () => {
       pageView: async (session, page) => {
         pages.push([session, page]);
       },
-      beginIdentityVerification: async () => {},
+      identityVerificationInitiated: async () => {},
     };
     return { gateway, pages };
   };

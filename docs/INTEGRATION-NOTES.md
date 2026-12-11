@@ -422,8 +422,13 @@ provider money encoding. Keep it there.
 
 ### 17. `session-events/create` takes two events, and validates the page strictly
 
-- **Only `page_view` and `begin_identity_verification` are accepted.** Any
-  other `event` answers 400.
+- **Only `page_view` and `identity_verification_initiated` are accepted from a
+  client.** Any other `event` answers 400, including the old
+  `begin_identity_verification`. `identity_verification_inprogress` and
+  `identity_verification_completed` are recorded by the EMR itself.
+- **`identity_verification_initiated` is kept once per session.** A repeat
+  answers 200 with null data (a bodiless 304 on older servers); both are
+  success and neither is logged as a failure.
 - **`page.type` is a closed list** — `home`, `product`, `cart`, `intake`,
   `checkout`, `upsell`, `thank_you`, `cms`, `other` — and anything else answers
   400. `page.path` must not be empty.
