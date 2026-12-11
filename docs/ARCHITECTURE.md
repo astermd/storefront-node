@@ -345,7 +345,8 @@ a missing key or a wrongly typed value is a compile error rather than a runtime 
 | `app.ts` | client — site identity, database, EMR host, session, SEO, feature flags, debug |
 | `funnel.ts` | client — the step table: which URL is which named step, and what it requires |
 | `verification.ts` | client — identity-check placement, blocking, and which checks run |
-| `consent.ts`, `cross-sells.ts`, `upsells.ts`, `payment.ts`, `intake.ts`, `retention.ts`, `abandonment.ts` | client |
+| `consent.ts`, `cross-sells.ts`, `payment.ts`, `intake.ts`, `retention.ts`, `abandonment.ts` | client |
+| `upsells.ts` | **client**, per deployment — copied from the committed `upsells.example.ts`; gitignored, since it names one channel's catalog slugs. No copy means no upsells |
 | `products.generated.ts` | **machine** — overwritten wholesale by `theme:sync`; gitignored, since it is one channel's catalog. `products.generated.example.ts` is the committed shape |
 | `products.overrides.ts` | **client** — never touched by a sync |
 | `channel.generated.ts` | **machine**, merge-not-replace; gitignored, since it carries live provider credentials |
