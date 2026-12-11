@@ -12,6 +12,10 @@ public/assets/build/
 # Written by `theme:sync --apply` — carries live payment-processor credentials once a real sync
 # populates it (see the file's own header comment). Must never be committed.
 config/channel.generated.ts
+
+# Each deployment's own post-purchase upsells, copied from config/upsells.example.ts. They name
+# catalog slugs, which are one channel's data, so the copy is never committed.
+config/upsells.ts
 CLAUDE.local.md
 storage/logs/*.log
 storage/cache/*

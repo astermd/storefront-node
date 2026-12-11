@@ -66,3 +66,19 @@ describe('FieldViewModel — properties.hasDefaultValue', () => {
     expect(options[1].selected).toBe(false);
   });
 });
+
+describe('FieldViewModel — paragraph content', () => {
+  it('draws a paragraph from its authored content, not the builder default label', () => {
+    const model = viewModel({
+      fieldId: 'p', name: 'p', type: 'paragraph', label: 'Information',
+      properties: { paragraphContent: 'Answer a few questions about your health.' },
+    });
+
+    expect(model.paragraph_text).toBe('Answer a few questions about your health.');
+  });
+
+  it('carries no paragraph text for a paragraph without content or another field type', () => {
+    expect(viewModel({ fieldId: 'p', name: 'p', type: 'paragraph', label: 'Information' }).paragraph_text).toBeNull();
+    expect(viewModel({ fieldId: 'a', name: 'a', type: 'text', label: 'A', properties: { paragraphContent: 'x' } }).paragraph_text).toBeNull();
+  });
+});

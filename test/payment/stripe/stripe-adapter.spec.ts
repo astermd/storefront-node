@@ -14,6 +14,7 @@ import { SettlementMode, SettlementModeValue } from '../../../src/payment/settle
 import { StripeAdapter } from '../../../src/payment/stripe/stripe-adapter';
 import { StripeApiFactory } from '../../../src/payment/stripe/stripe-api-factory';
 import { StripeCredentials } from '../../../src/payment/stripe/stripe-credentials';
+import { StripePayload } from '../../../src/payment/stripe/stripe-payload';
 import { OperatorLog } from '../../../src/support/operator-log';
 import { FakeStripeTransport } from '../../support/fake-stripe-transport';
 
@@ -34,11 +35,13 @@ const PI = 'pi_3QxSemaA1b2C3d4E';
 /** A coupon gateway that prices every code at $10 off, or answers what it is given. */
 class FixedCoupons implements CouponGateway {
   readonly emails: Array<string | null | undefined> = [];
+  readonly opportunities: Array<string | null | undefined> = [];
 
   constructor(private readonly answer: PromotionQuote | null = null) {}
 
-  async quote(code: string, _lines: unknown, email?: string | null): Promise<PromotionQuote> {
+  async quote(code: string, _lines: unknown, email?: string | null, opportunityId?: string | null): Promise<PromotionQuote> {
     this.emails.push(email);
+    this.opportunities.push(opportunityId);
     return this.answer ?? PromotionQuote.accepted(code, 1000, COUPON);
   }
 
@@ -69,7 +72,7 @@ function line(kind = 'rx', plan: string | null = null, price = 12000): OrderLine
 }
 
 function envelope(
-  options: { lines?: OrderLine[]; settlement?: SettlementModeValue; followOn?: boolean; code?: string | null; couponId?: string | null; discountCents?: number; attribution?: Record<string, unknown> } = {},
+  options: { lines?: OrderLine[]; settlement?: SettlementModeValue; followOn?: boolean; code?: string | null; couponId?: string | null; discountCents?: number; attribution?: Record<string, unknown>; opportunityId?: string | null } = {},
 ): OrderEnvelope {
   const lines = options.lines ?? [line()];
   const subtotal = lines.reduce((sum, l) => sum + l.lineTotalCents(), 0);
@@ -92,6 +95,7 @@ function envelope(
     options.settlement ?? SettlementMode.Capture,
     options.couponId ?? null,
     options.followOn ?? false,
+    options.opportunityId ?? null,
   );
 }
 
@@ -207,7 +211,8 @@ describe('StripeAdapter', () => {
     expect(body.amount_details.line_items).toEqual([{ product_name: 'Tirzepatide (5mg/mL)', unit_cost: '12000', quantity: '1' }]);
 
     const metadata = body.metadata;
-    expect(metadata.astermd_line_items).toBe(JSON.stringify([{ product_id: PRODUCT, variant_id: VARIANT }]));
+    expect(body.description).toBe('Tirzepatide (5mg/mL)');
+    expect(metadata.astermd_line_items).toBe(`[{"product_id":"${PRODUCT}","variant_id":"${VARIANT}","name":"Tirzepatide (5mg/mL)"}]`);
     expect(metadata.astermd_order_type).toBe('straight_sale');
     expect(metadata.capture_method).toBe('automatic');
     expect(metadata.astermd_session_id).toBe('123e4567-e89b-12d3-a456-426614174000');
@@ -219,6 +224,33 @@ describe('StripeAdapter', () => {
     expect(metadata.coupon).toBeUndefined();
   });
 
+  it('cuts long names to fit the metadata limit but keeps them whole in the description', async () => {
+    const first = 'a'.repeat(400);
+    const second = 'b'.repeat(400);
+    const lines = [
+      new OrderLine('first', first, 'price_1A', 'prod_a', 1000, 1, 'otc', PRODUCT, VARIANT),
+      new OrderLine('second', second, 'price_1B', 'prod_b', 1000, 1, 'otc', PRODUCT, VARIANT),
+    ];
+
+    queueNoCustomer();
+    transport.queue(200, paymentIntent('succeeded', 2000));
+
+    const outcome = await adapter().place(envelope({ lines }), token());
+    expect(outcome.isPlaced()).toBe(true);
+
+    const body = transport.params(2) as Record<string, any>;
+    expect(body.description).toBe(`${first}, ${second}`);
+
+    const value = body.metadata.astermd_line_items as string;
+    expect(Buffer.byteLength(value)).toBeLessThanOrEqual(StripePayload.METADATA_VALUE_MAX_LENGTH);
+
+    // Two id pairs and two name keys leave 315 characters: 157 for each name.
+    expect(JSON.parse(value)).toEqual([
+      { product_id: PRODUCT, variant_id: VARIANT, name: first.slice(0, 157) },
+      { product_id: PRODUCT, variant_id: VARIANT, name: second.slice(0, 157) },
+    ]);
+  });
+
   it('names a line sold on a plan by the plan alone and makes the order a cycle', async () => {
     queueNoCustomer();
     transport.queue(200, paymentIntent('succeeded', 9900));
@@ -226,7 +258,7 @@ describe('StripeAdapter', () => {
     await adapter(new FixedCoupons()).place(envelope({ lines: [line('rx', PLAN, 10900)], code: 'foobar', couponId: COUPON, discountCents: 1000 }), token());
 
     const body = transport.params(2) as Record<string, any>;
-    expect(body.metadata.astermd_line_items).toBe(`[{"plan_id":"${PLAN}"}]`);
+    expect(body.metadata.astermd_line_items).toBe(`[{"plan_id":"${PLAN}","name":"Tirzepatide (5mg/mL)"}]`);
     expect(body.metadata.astermd_order_type).toBe('cycle');
     expect(body.metadata.capture_method).toBe('automatic');
     expect(body.metadata.coupon).toBe('foobar');
@@ -250,10 +282,10 @@ describe('StripeAdapter', () => {
   });
 
   it('charges at once a hold nobody would capture', async () => {
-    // No prescription: the EMR opens no case, so nothing would capture it.
+    // A plan line with no prescription: the EMR opens no case, so nothing would capture it.
     queueNoCustomer();
     transport.queue(200, paymentIntent('succeeded'));
-    await adapter().place(envelope({ lines: [line('otc')], settlement: SettlementMode.Authorize }), token());
+    await adapter().place(envelope({ lines: [line('otc', PLAN)], settlement: SettlementMode.Authorize }), token());
     expect(transport.params(2).capture_method).toBe('automatic');
 
     // An upsell: a second hold on a treatment is never captured automatically.
@@ -263,6 +295,17 @@ describe('StripeAdapter', () => {
     const body = transport.params(0) as Record<string, any>;
     expect(body.capture_method).toBe('automatic');
     expect(body.metadata.astermd_upsell).toBe('1');
+  });
+
+  it('holds a one-time line on an authorize deployment, and asks Stripe nothing to decide', () => {
+    const stripe = adapter();
+
+    expect(stripe.settlementFor(envelope({ settlement: SettlementMode.Authorize }))).toBe(SettlementMode.Authorize);
+    expect(stripe.settlementFor(envelope())).toBe(SettlementMode.Capture);
+    expect(stripe.settlementFor(envelope({ lines: [line('otc')], settlement: SettlementMode.Authorize }))).toBe(SettlementMode.Authorize);
+    expect(stripe.settlementFor(envelope({ lines: [line('otc', PLAN)], settlement: SettlementMode.Authorize }))).toBe(SettlementMode.Capture);
+    expect(stripe.settlementFor(envelope({ settlement: SettlementMode.Authorize, followOn: true }))).toBe(SettlementMode.Capture);
+    expect(transport.calls()).toEqual([]);
   });
 
   it('charges the saved card for an upsell with the buyer away', async () => {
@@ -453,9 +496,10 @@ describe('StripeAdapter', () => {
 
     it('prices a code through the EMR', async () => {
       const coupons = new FixedCoupons();
-      const quote = await adapter(coupons).quotePromotion(envelope(), 'foobar');
+      const quote = await adapter(coupons).quotePromotion(envelope({ opportunityId: PRODUCT }), 'foobar');
 
       expect(coupons.emails).toEqual([envelope().buyer.email]);
+      expect(coupons.opportunities).toEqual([PRODUCT]);
       expect(quote.accepted).toBe(true);
       expect(quote.discountCents).toBe(1000);
       expect(quote.reference).toBe(COUPON);

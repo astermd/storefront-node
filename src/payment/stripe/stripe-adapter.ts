@@ -121,7 +121,7 @@ export class StripeAdapter implements PaymentAdapter {
       return PlacementOutcome.declined(null, StripeOutcome.GENERIC_DECLINE, 'line_unmapped');
     }
 
-    if (lineItems.length > StripePayload.METADATA_VALUE_MAX_LENGTH) {
+    if (StripePayload.byteLength(lineItems) > StripePayload.METADATA_VALUE_MAX_LENGTH) {
       this.log.error('payment.too_many_lines', { anchor: order.anchorSlug, lines: order.lines.length });
       return PlacementOutcome.declined(null, StripeOutcome.GENERIC_DECLINE, 'too_many_lines');
     }
@@ -220,7 +220,7 @@ export class StripeAdapter implements PaymentAdapter {
   }
 
   async quotePromotion(order: OrderEnvelope, code: string): Promise<PromotionQuote> {
-    return this.coupons.quote(code, order.lines, order.buyer.email);
+    return this.coupons.quote(code, order.lines, order.buyer.email, order.opportunityId);
   }
 
   /**
@@ -339,7 +339,7 @@ export class StripeAdapter implements PaymentAdapter {
     const code = order.promotionCode;
     if (code === null || code === '') return null;
 
-    const quote = await this.coupons.quote(code, order.lines, order.buyer.email);
+    const quote = await this.coupons.quote(code, order.lines, order.buyer.email, order.opportunityId);
 
     if (!quote.accepted && quote.reason === 'unavailable') {
       this.log.warning('payment.promotion_unconfirmed', { code, anchor: order.anchorSlug });

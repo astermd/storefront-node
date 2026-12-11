@@ -208,7 +208,7 @@ export class CheckoutService {
       errors,
       resolvedNotice,
       totals,
-      this.lineViewModels(cart),
+      this.lineViewModels(cart, promotion),
       this.bumpViewModels(cart, prefill.territory ?? ''),
       plans[0] ?? null,
       this.consents.definitions(),
@@ -994,7 +994,7 @@ export class CheckoutService {
       return [null, null];
     }
 
-    return [new Promotion(quote.code, quote.discountCents, quote.reference), null];
+    return [new Promotion(quote.code, quote.discountCents, quote.reference, quote.lineDiscounts), null];
   }
 
   /** Stores a promotion together with the cart it is an answer about, or clears both. */
@@ -1055,6 +1055,8 @@ export class CheckoutService {
       // plan says.
       this.settlement.forLines(...cart.lines()),
       promotion?.reference ?? null,
+      false,
+      state?.opportunityId ?? null,
     );
   }
 
@@ -1079,6 +1081,9 @@ export class CheckoutService {
       CheckoutService.anchorSlug(cart),
       // As envelopeFor() resolves it, so the page is set up for the settlement the submit will ask for.
       this.settlement.forLines(...cart.lines()),
+      null,
+      false,
+      state?.opportunityId ?? null,
     );
   }
 
@@ -1138,11 +1143,15 @@ export class CheckoutService {
     return null;
   }
 
-  /** The cart in presentation shape, free attachments included at zero (`[7.14a]`). */
-  private lineViewModels(cart: Cart): CheckoutLineViewModel[] {
+  /**
+   * The cart in presentation shape, free attachments included at zero (`[7.14a]`). Each line carries
+   * its share of the applied discount; the order is still charged the promotion's total.
+   */
+  private lineViewModels(cart: Cart, promotion: Promotion | null = null): CheckoutLineViewModel[] {
     return cart.lines().map((line) => {
       const product = this.catalog.product(line.slug);
       const variant = this.variantFor(line.slug, line.variantId);
+      const discount = Math.min(line.lineTotalCents(), promotion?.discountOn(line.slug) ?? 0);
 
       return {
         slug: line.slug,
@@ -1150,6 +1159,8 @@ export class CheckoutService {
         quantity: line.quantity,
         unit_price_cents: line.unitPriceCents,
         line_total_cents: line.lineTotalCents(),
+        discount_cents: discount,
+        total_cents: line.lineTotalCents() - discount,
         variant_name: variant === null ? null : (variant.name ?? ''),
         image: typeof product?.image === 'string' ? product.image : null,
         is_free: line.unitPriceCents === 0,
