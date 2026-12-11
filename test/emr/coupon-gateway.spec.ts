@@ -70,6 +70,24 @@ describe('EmrCouponGateway', () => {
     expect(validate.mock.calls[0][0]).not.toHaveProperty('email');
   });
 
+  it('names the buyer by the journey opportunity as well, so a coupon limited to one patient is checked against them', async () => {
+    const validate = jest.fn().mockResolvedValue(response({ discount_cents: 100, coupon_id: 'c_1' }));
+    const { gateway: g } = gateway({ validate });
+
+    await g.quote('X', [line()], null, '6a6c202cadc82ad3598f48af');
+
+    expect(validate).toHaveBeenCalledWith({ code: 'X', items: [{ product_id: 'p1', variant_id: 'v1', quantity: 2 }], opportunityId: '6a6c202cadc82ad3598f48af' });
+  });
+
+  it.each([[null], [''], ['opp-123']])('leaves the opportunity out when it is %p', async (opportunityId) => {
+    const validate = jest.fn().mockResolvedValue(response({ discount_cents: 100, coupon_id: 'c_1' }));
+    const { gateway: g } = gateway({ validate });
+
+    await g.quote('X', [line()], 'ada@example.com', opportunityId);
+
+    expect(validate.mock.calls[0][0]).not.toHaveProperty('opportunityId');
+  });
+
   it('refuses without calling the EMR when a line has no EMR ids, or the code or cart is empty', async () => {
     const validate = jest.fn();
     const { gateway: g } = gateway({ validate });

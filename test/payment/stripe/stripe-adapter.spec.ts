@@ -35,11 +35,13 @@ const PI = 'pi_3QxSemaA1b2C3d4E';
 /** A coupon gateway that prices every code at $10 off, or answers what it is given. */
 class FixedCoupons implements CouponGateway {
   readonly emails: Array<string | null | undefined> = [];
+  readonly opportunities: Array<string | null | undefined> = [];
 
   constructor(private readonly answer: PromotionQuote | null = null) {}
 
-  async quote(code: string, _lines: unknown, email?: string | null): Promise<PromotionQuote> {
+  async quote(code: string, _lines: unknown, email?: string | null, opportunityId?: string | null): Promise<PromotionQuote> {
     this.emails.push(email);
+    this.opportunities.push(opportunityId);
     return this.answer ?? PromotionQuote.accepted(code, 1000, COUPON);
   }
 
@@ -70,7 +72,7 @@ function line(kind = 'rx', plan: string | null = null, price = 12000): OrderLine
 }
 
 function envelope(
-  options: { lines?: OrderLine[]; settlement?: SettlementModeValue; followOn?: boolean; code?: string | null; couponId?: string | null; discountCents?: number; attribution?: Record<string, unknown> } = {},
+  options: { lines?: OrderLine[]; settlement?: SettlementModeValue; followOn?: boolean; code?: string | null; couponId?: string | null; discountCents?: number; attribution?: Record<string, unknown>; opportunityId?: string | null } = {},
 ): OrderEnvelope {
   const lines = options.lines ?? [line()];
   const subtotal = lines.reduce((sum, l) => sum + l.lineTotalCents(), 0);
@@ -93,6 +95,7 @@ function envelope(
     options.settlement ?? SettlementMode.Capture,
     options.couponId ?? null,
     options.followOn ?? false,
+    options.opportunityId ?? null,
   );
 }
 
@@ -493,9 +496,10 @@ describe('StripeAdapter', () => {
 
     it('prices a code through the EMR', async () => {
       const coupons = new FixedCoupons();
-      const quote = await adapter(coupons).quotePromotion(envelope(), 'foobar');
+      const quote = await adapter(coupons).quotePromotion(envelope({ opportunityId: PRODUCT }), 'foobar');
 
       expect(coupons.emails).toEqual([envelope().buyer.email]);
+      expect(coupons.opportunities).toEqual([PRODUCT]);
       expect(quote.accepted).toBe(true);
       expect(quote.discountCents).toBe(1000);
       expect(quote.reference).toBe(COUPON);
