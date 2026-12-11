@@ -23,9 +23,9 @@ export class InstrumentedSessionEventGateway implements SessionEventGateway {
     });
   }
 
-  async beginIdentityVerification(session: string): Promise<void> {
-    await this.timer.measure(Boundary.SessionEvent, () => this.inner.beginIdentityVerification(session), undefined, {
-      operation: 'begin_identity_verification',
+  async identityVerificationInitiated(session: string): Promise<void> {
+    await this.timer.measure(Boundary.SessionEvent, () => this.inner.identityVerificationInitiated(session), undefined, {
+      operation: 'identity_verification_initiated',
       session,
     });
   }
