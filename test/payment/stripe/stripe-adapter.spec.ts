@@ -14,6 +14,7 @@ import { SettlementMode, SettlementModeValue } from '../../../src/payment/settle
 import { StripeAdapter } from '../../../src/payment/stripe/stripe-adapter';
 import { StripeApiFactory } from '../../../src/payment/stripe/stripe-api-factory';
 import { StripeCredentials } from '../../../src/payment/stripe/stripe-credentials';
+import { StripePayload } from '../../../src/payment/stripe/stripe-payload';
 import { OperatorLog } from '../../../src/support/operator-log';
 import { FakeStripeTransport } from '../../support/fake-stripe-transport';
 
@@ -207,7 +208,8 @@ describe('StripeAdapter', () => {
     expect(body.amount_details.line_items).toEqual([{ product_name: 'Tirzepatide (5mg/mL)', unit_cost: '12000', quantity: '1' }]);
 
     const metadata = body.metadata;
-    expect(metadata.astermd_line_items).toBe(JSON.stringify([{ product_id: PRODUCT, variant_id: VARIANT }]));
+    expect(body.description).toBe('Tirzepatide (5mg/mL)');
+    expect(metadata.astermd_line_items).toBe(`[{"product_id":"${PRODUCT}","variant_id":"${VARIANT}","name":"Tirzepatide (5mg/mL)"}]`);
     expect(metadata.astermd_order_type).toBe('straight_sale');
     expect(metadata.capture_method).toBe('automatic');
     expect(metadata.astermd_session_id).toBe('123e4567-e89b-12d3-a456-426614174000');
@@ -219,6 +221,33 @@ describe('StripeAdapter', () => {
     expect(metadata.coupon).toBeUndefined();
   });
 
+  it('cuts long names to fit the metadata limit but keeps them whole in the description', async () => {
+    const first = 'a'.repeat(400);
+    const second = 'b'.repeat(400);
+    const lines = [
+      new OrderLine('first', first, 'price_1A', 'prod_a', 1000, 1, 'otc', PRODUCT, VARIANT),
+      new OrderLine('second', second, 'price_1B', 'prod_b', 1000, 1, 'otc', PRODUCT, VARIANT),
+    ];
+
+    queueNoCustomer();
+    transport.queue(200, paymentIntent('succeeded', 2000));
+
+    const outcome = await adapter().place(envelope({ lines }), token());
+    expect(outcome.isPlaced()).toBe(true);
+
+    const body = transport.params(2) as Record<string, any>;
+    expect(body.description).toBe(`${first}, ${second}`);
+
+    const value = body.metadata.astermd_line_items as string;
+    expect(Buffer.byteLength(value)).toBeLessThanOrEqual(StripePayload.METADATA_VALUE_MAX_LENGTH);
+
+    // Two id pairs and two name keys leave 315 characters: 157 for each name.
+    expect(JSON.parse(value)).toEqual([
+      { product_id: PRODUCT, variant_id: VARIANT, name: first.slice(0, 157) },
+      { product_id: PRODUCT, variant_id: VARIANT, name: second.slice(0, 157) },
+    ]);
+  });
+
   it('names a line sold on a plan by the plan alone and makes the order a cycle', async () => {
     queueNoCustomer();
     transport.queue(200, paymentIntent('succeeded', 9900));
@@ -226,7 +255,7 @@ describe('StripeAdapter', () => {
     await adapter(new FixedCoupons()).place(envelope({ lines: [line('rx', PLAN, 10900)], code: 'foobar', couponId: COUPON, discountCents: 1000 }), token());
 
     const body = transport.params(2) as Record<string, any>;
-    expect(body.metadata.astermd_line_items).toBe(`[{"plan_id":"${PLAN}"}]`);
+    expect(body.metadata.astermd_line_items).toBe(`[{"plan_id":"${PLAN}","name":"Tirzepatide (5mg/mL)"}]`);
     expect(body.metadata.astermd_order_type).toBe('cycle');
     expect(body.metadata.capture_method).toBe('automatic');
     expect(body.metadata.coupon).toBe('foobar');
