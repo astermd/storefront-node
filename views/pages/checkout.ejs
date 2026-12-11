@@ -357,7 +357,11 @@ const scripts = '<script src="' + asset('checkout.js') + '" defer></script>' + p
             <p class="text-sm text-heading"><%= line.name %></p>
             <% if (line.variant_name) { %><p class="mt-0.5 text-sm text-muted"><%= line.variant_name %></p><% } %>
           </div>
-          <p class="shrink-0 text-base font-medium text-heading"><%= line.is_free ? 'Free' : money(line.line_total_cents) %></p>
+          <%# A line the applied code discounts shows its price struck through beside what it comes to. %>
+          <p class="shrink-0 text-right text-base font-medium text-heading">
+            <% if (line.discount_cents > 0) { %><span class="mr-1 text-sm font-normal text-muted line-through"><%= money(line.line_total_cents) %></span><% } %>
+            <span><%= line.is_free ? 'Free' : money(line.total_cents) %></span>
+          </p>
           <%# Remove: a sub-action of the checkout form (this column sits outside it, hence `form=`), so
               what the buyer typed is posted and kept. An attachment the cart added for another line
               has none: it goes with that line. %>

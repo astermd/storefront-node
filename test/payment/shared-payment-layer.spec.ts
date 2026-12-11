@@ -44,6 +44,18 @@ describe('shared payment layer additions', () => {
     expect(new Promotion('SAVE', 1000).toArray()).toEqual({ code: 'SAVE', discount_cents: 1000 });
   });
 
+  it('a promotion keeps its per-line split through journey state, and drops one that does not add up', () => {
+    const stored = new Promotion('SAVE', 1000, 'coupon_1', { sema: 700, nad: 300 }).toArray();
+    expect(stored.line_discounts).toEqual({ sema: 700, nad: 300 });
+
+    const restored = Promotion.fromArray(stored);
+    expect(restored?.discountOn('sema')).toBe(700);
+    expect(restored?.discountOn('other')).toBe(0);
+
+    expect(Promotion.fromArray({ ...stored, line_discounts: { sema: 500 } })?.lineDiscounts).toEqual({});
+    expect(Promotion.fromArray({ ...stored, line_discounts: { sema: '1000' } })?.lineDiscounts).toEqual({});
+  });
+
   it('a token credential takes its expiry from the provider, not a made-up 00/00', () => {
     const token = PaymentCredential.token('ctoken_1');
     expect(CardDescriptor.fromCredential(token, null, '04/29').toArray().exp).toBe('04/29');

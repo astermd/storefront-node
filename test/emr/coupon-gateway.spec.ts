@@ -88,6 +88,40 @@ describe('EmrCouponGateway', () => {
     expect(validate.mock.calls[0][0]).not.toHaveProperty('opportunityId');
   });
 
+  it('splits the discount across the lines the EMR named, by line slug', async () => {
+    const plan = new OrderLine('sema', 'Sema', 'o', 'i', 5000, 1, 'rx', null, null, 'plan_9');
+    const validate = jest.fn().mockResolvedValue(
+      response({
+        discount_cents: 400,
+        coupon_id: 'c_1',
+        items: [
+          { product_id: 'p1', variant_id: 'v1', discount_cents: 150 },
+          { plan_id: 'plan_9', discount_cents: 250 },
+        ],
+      }),
+    );
+    const { gateway: g } = gateway({ validate });
+
+    const quote = await g.quote('X', [line(), plan]);
+
+    expect(quote.lineDiscounts).toEqual({ slug: 150, sema: 250 });
+  });
+
+  it.each([
+    ['parts that do not add up', [{ product_id: 'p1', variant_id: 'v1', discount_cents: 90 }]],
+    ['a line the cart does not have', [{ product_id: 'other', variant_id: 'v1', discount_cents: 100 }]],
+    ['no breakdown', undefined],
+  ])('keeps the total alone for %s', async (_label, items) => {
+    const validate = jest.fn().mockResolvedValue(response({ discount_cents: 100, coupon_id: 'c_1', items }));
+    const { gateway: g } = gateway({ validate });
+
+    const quote = await g.quote('X', [line()]);
+
+    expect(quote.accepted).toBe(true);
+    expect(quote.discountCents).toBe(100);
+    expect(quote.lineDiscounts).toEqual({});
+  });
+
   it('refuses without calling the EMR when a line has no EMR ids, or the code or cart is empty', async () => {
     const validate = jest.fn();
     const { gateway: g } = gateway({ validate });
