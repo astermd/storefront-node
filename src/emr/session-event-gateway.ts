@@ -12,9 +12,5 @@ import { PageView } from './page-view';
 export interface SessionEventGateway {
   pageView(session: string, page: PageView): Promise<void>;
 
-  /**
-   * The visitor opened the identity-verification step. The only verification event a client sends:
-   * the EMR records `identity_verification_inprogress` and `_completed` itself.
-   */
-  identityVerificationInitiated(session: string): Promise<void>;
+  beginIdentityVerification(session: string): Promise<void>;
 }

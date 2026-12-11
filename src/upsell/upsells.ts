@@ -3,8 +3,7 @@ import { PRODUCT_CATALOG } from '../core/tokens';
 import { CatalogProduct, ProductCatalog, ProductVariant } from '../domain/product-catalog';
 import { ConfigService } from '../support/config';
 import { OperatorLog } from '../support/operator-log';
-import type { UpsellRow } from '../../config/upsells.example';
-import { PLACEHOLDER_IMAGE } from '../catalog/catalog-builder';
+import { UpsellRow } from '../../config/upsells';
 import { Upsell } from './upsell';
 
 /**
@@ -75,6 +74,7 @@ export class Upsells {
     const provider = (named ?? Upsells.firstVariant(product))?.provider ?? null;
 
     const bullets = Array.isArray(row.bullets) ? row.bullets.filter((b): b is string => typeof b === 'string') : [];
+    const image = typeof row.image === 'string' && row.image !== '' ? row.image : null;
     const name = product.name ?? slug;
 
     return new Upsell(
@@ -85,7 +85,7 @@ export class Upsells {
       Upsells.text(row.headline) ?? name,
       typeof row.body === 'string' ? row.body : '',
       bullets,
-      Upsells.imageFor(row, product),
+      image,
       Upsells.text(row.accept_label) ?? 'Add to Order',
       Upsells.text(row.decline_label) ?? 'No Thanks',
       Upsells.text(row.footnote),
@@ -103,20 +103,6 @@ export class Upsells {
   /** Every configured key, in configuration order. */
   keys(): string[] {
     return [...this.byKey.keys()];
-  }
-
-  /**
-   * The configured image, else the product's catalog image. The catalog placeholder pictures
-   * nothing, so it falls through to no image; `false` configured asks for none on purpose.
-   */
-  private static imageFor(row: Record<string, unknown>, product: CatalogProduct): string | null {
-    if (row.image === false) return null;
-
-    const configured = Upsells.text(row.image);
-    if (configured !== null) return configured;
-
-    const catalog = Upsells.text(product.image);
-    return catalog === PLACEHOLDER_IMAGE ? null : catalog;
   }
 
   private static variantById(product: CatalogProduct, variantId: string): ProductVariant | null {

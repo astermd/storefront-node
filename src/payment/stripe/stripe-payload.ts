@@ -30,10 +30,10 @@ interface Shipping {
  * a product without variants, and an order with no plan line is a `straight_sale`.
  *
  * **Holding funds is narrower here than the deployment's setting.** The EMR captures a held payment
- * when a doctor completes the case it opens for a prescription, so a hold on a cart of plan lines
- * with no prescription is one nothing would ever capture, and a hold on an upsell is one the EMR
- * never captures automatically. Both are charged at once instead, and the outcome says so
- * (`settlementFor()`). A one-time line follows the deployment's setting.
+ * when a doctor completes the case it opens for a prescription, so a hold on a cart with no
+ * prescription is one nothing would ever capture, and a hold on an upsell is one the EMR never
+ * captures automatically. Both are charged at once instead, and the outcome says so
+ * (`settlementFor()`).
  */
 export class StripePayload {
   /** Stripe's limit on one metadata value, which bounds how many lines one order can name. */
@@ -41,9 +41,6 @@ export class StripePayload {
 
   /** Stripe's limit on a line item's name. */
   private static readonly LINE_ITEM_NAME_MAX_LENGTH = 1024;
-
-  /** Stripe's limit on a PaymentIntent's description. */
-  private static readonly DESCRIPTION_MAX_LENGTH = 1000;
 
   /** The kind the catalog gives a prescription line. */
   private static readonly PRESCRIPTION = 'rx';
@@ -67,18 +64,16 @@ export class StripePayload {
   /**
    * What this order may do with the money, given what was asked.
    *
-   * Authorize only when asked to, only for a cart with a prescription or a one-time line, and never
-   * for a follow-on order. A cart of plan lines without a prescription is charged at once.
+   * Authorize only when asked to, only for a cart with a prescription line, and never for a
+   * follow-on order — see the class doc for why each of the other cases would be a hold nobody
+   * captures.
    */
   static settlementFor(order: OrderEnvelope): SettlementModeValue {
     if (!SettlementMode.isAuthorize(order.settlement) || order.followOn) {
       return SettlementMode.Capture;
     }
 
-    // A one-time line (no plan) follows the deployment's setting, so an `authorize` deployment holds it.
-    return order.lines.some((line) => line.kind === StripePayload.PRESCRIPTION || line.planId === null)
-      ? SettlementMode.Authorize
-      : SettlementMode.Capture;
+    return order.lines.some((line) => line.kind === StripePayload.PRESCRIPTION) ? SettlementMode.Authorize : SettlementMode.Capture;
   }
 
   /**
@@ -110,58 +105,18 @@ export class StripePayload {
   /**
    * The `astermd_line_items` value, or null when a line cannot be named the way the EMR names it —
    * an order the EMR cannot map is refused rather than sent with a gap in it.
-   *
-   * Each entry also carries the line's product name so the payment reads for itself in Stripe. The
-   * EMR maps by the ids alone, so names are cut short (or dropped) to fit Stripe's metadata limit.
    */
   static lineItemsMetadata(order: OrderEnvelope): string | null {
     const entries: Record<string, string>[] = [];
-    const names: string[] = [];
 
     for (const line of order.lines) {
       const entry = StripePayload.lineEntry(line);
       if (entry === null) return null;
 
       entries.push(entry);
-      names.push(line.name.trim());
     }
 
-    if (entries.length === 0) return null;
-
-    const longest = Math.max(...names.map((name) => Array.from(name).length));
-    const full = StripePayload.encodeEntries(entries, names, longest);
-    if (StripePayload.byteLength(full) <= StripePayload.METADATA_VALUE_MAX_LENGTH) return full;
-
-    // The longest per-name cut that fits; a shorter cut never lengthens the value, so a binary
-    // search finds it. A cut of 0 drops the names.
-    let fits = StripePayload.encodeEntries(entries, names, 0);
-    let low = 1;
-    let high = longest - 1;
-    while (low <= high) {
-      const cut = Math.floor((low + high) / 2);
-      const encoded = StripePayload.encodeEntries(entries, names, cut);
-
-      if (StripePayload.byteLength(encoded) <= StripePayload.METADATA_VALUE_MAX_LENGTH) {
-        fits = encoded;
-        low = cut + 1;
-      } else {
-        high = cut - 1;
-      }
-    }
-
-    return fits;
-  }
-
-  /** Every line's product name, in order, so the payment says what was bought wherever Stripe shows it. */
-  static description(order: OrderEnvelope): string {
-    const names = order.lines.map((line) => line.name.trim()).filter((name) => name !== '');
-
-    return Array.from(names.join(', ')).slice(0, StripePayload.DESCRIPTION_MAX_LENGTH).join('');
-  }
-
-  /** Stripe's metadata limit, measured the way the value is sent: in UTF-8 bytes. */
-  static byteLength(value: string): number {
-    return Buffer.byteLength(value, 'utf8');
+    return entries.length === 0 ? null : JSON.stringify(entries);
   }
 
   /** Whether any line is sold on a plan, which is what makes the order renew. */
@@ -194,9 +149,6 @@ export class StripePayload {
       expand: ['payment_method'],
       ...payment,
     };
-
-    const description = StripePayload.description(order);
-    if (description !== '') body.description = description;
 
     if (!offSession) {
       // The card is saved for the renewals the EMR charges and for an upsell on this journey, and
@@ -257,17 +209,6 @@ export class StripePayload {
     }
 
     return { product_id: line.emrProductId, variant_id: line.emrVariantId };
-  }
-
-  /** The entries with each name cut to at most `cut` characters; a cut of 0 or an empty name leaves the ids alone. */
-  private static encodeEntries(entries: Record<string, string>[], names: string[], cut: number): string {
-    const named = entries.map((entry, i) => {
-      const name = cut > 0 ? Array.from(names[i]).slice(0, cut).join('') : '';
-
-      return name !== '' ? { ...entry, name } : entry;
-    });
-
-    return JSON.stringify(named);
   }
 
   /**

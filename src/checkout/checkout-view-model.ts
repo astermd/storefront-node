@@ -9,9 +9,6 @@ export interface CheckoutLineViewModel {
   quantity: number;
   unit_price_cents: number;
   line_total_cents: number;
-  /** The line's share of the applied discount (0 when none was given), and what it comes to after it. Display only. */
-  discount_cents: number;
-  total_cents: number;
   variant_name: string | null;
   image: string | null;
   is_free: boolean;

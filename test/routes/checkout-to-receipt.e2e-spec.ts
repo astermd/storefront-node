@@ -64,7 +64,7 @@ class StubPlacingAdapter implements PaymentAdapter {
  * default in-memory test DB — see `test/jest.setup.ts` — this test pushes the real schema to a
  * throwaway temp SQLite file, the same way `test/database.spec.ts` does): a checkout submission
  * that reaches a payment adapter which actually places the order clears the cart, lands on the
- * upsell step, and — since no `config/upsells.ts` is configured — falls straight through to the receipt,
+ * upsell step, and — since `config/upsells.ts` ships empty — falls straight through to the receipt,
  * which renders the real order and fires exactly once (a second visit replays the frozen snapshot).
  *
  * `PRODUCT_CATALOG` is overridden with one OTC product carrying a real provider mapping — the
@@ -157,7 +157,7 @@ describe('Checkout -> upsell -> receipt', () => {
     expect(submitted.status).toBe(303);
     expect(submitted.headers.location).toBe('/upsell/');
 
-    // No upsells are configured (no `config/upsells.ts` here), so the queue is spent immediately.
+    // No upsells are configured (`config/upsells.ts` ships empty), so the queue is spent immediately.
     const upsellPage = await agent.get('/upsell/').redirects(0);
     expect(upsellPage.status).toBe(303);
     expect(upsellPage.headers.location).toBe('/thank-you/');

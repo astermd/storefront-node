@@ -113,18 +113,6 @@ describe('VrioAdapter.quotePromotion', () => {
     expect(quote.discountCents).toBe(700);
   });
 
-  it('reads the discount Vrio answers as a decimal string', async () => {
-    const transport = new FakeVrioTransport([
-      envelope({
-        success: true,
-        offers: [{ offer_total_discount: '7.19', discount_details: { discount_code_valid: true, total_discount: '7.19' } }],
-      }),
-    ]);
-    const quote = await adapterWith(transport).quotePromotion(order(), 'NEW15');
-    expect(quote.accepted).toBe(true);
-    expect(quote.discountCents).toBe(719);
-  });
-
   it('rejects when no offer reports the code as valid', async () => {
     const transport = new FakeVrioTransport([envelope({ success: true, offers: [{ discount_details: { discount_code_valid: false }, offer_total_discount: 5 }] })]);
     const quote = await adapterWith(transport).quotePromotion(order(), 'BAD');

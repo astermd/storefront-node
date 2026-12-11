@@ -26,8 +26,6 @@ export class OrderEnvelope {
     public readonly promotionReference: string | null = null,
     /** Marks an order taken after the main one on the same journey — an upsell — for a provider whose order says so. */
     public readonly followOn: boolean = false,
-    /** The journey's EMR opportunity, so a discount check can name the buyer before an email is known. */
-    public readonly opportunityId: string | null = null,
   ) {}
 
   chargeableLines(): OrderLine[] {

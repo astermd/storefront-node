@@ -262,26 +262,14 @@ const scripts = '<script src="' + asset('checkout.js') + '" defer></script>' + p
           <label for="checkout-discount" class="sr-only">Discount code</label>
           <div class="flex gap-3">
             <input type="text" id="checkout-discount" placeholder="Discount code" class="h-12 min-w-0 flex-1 rounded-sm border border-border bg-background px-4 text-sm text-heading" name="discount_code" />
-            <button type="submit" formaction="<%= url('/checkout/promo') %>" data-promo-apply data-busy-label="Applying…" class="group flex h-12 shrink-0 items-center justify-center gap-2 rounded-sm border border-border bg-background px-6 text-sm font-medium text-heading hover:border-primary hover:text-primary aria-busy:cursor-progress aria-busy:opacity-75">
-              <i data-lucide="loader-circle" class="hidden size-4 animate-spin group-aria-busy:block" aria-hidden="true"></i>
-              <span data-busy-text>Apply</span>
-            </button>
+            <button type="submit" formaction="<%= url('/checkout/promo') %>" data-promo-apply class="flex h-12 shrink-0 items-center justify-center rounded-sm border border-border bg-background px-6 text-sm font-medium text-heading hover:border-primary hover:text-primary">Apply</button>
           </div>
-          <%# Rendered either way and hidden when no code is on the order, so checkout.js can show it
-              after applying a code without a reload. %>
-          <div data-promo-applied class="flex items-center justify-between text-sm text-heading"<% if (!checkout.promotion) { %> hidden<% } %>>
-            <span>Code <strong data-promo-code><%= checkout.promotion ? checkout.promotion.code : '' %></strong> applied</span>
-            <button type="submit" formaction="<%= url('/checkout/promo/remove') %>" data-promo-remove data-busy-label="Removing…" class="group flex items-center gap-1.5 text-primary underline aria-busy:cursor-progress aria-busy:no-underline">
-              <i data-lucide="loader-circle" class="hidden size-4 animate-spin group-aria-busy:block" aria-hidden="true"></i>
-              <span data-busy-text>Remove</span>
-            </button>
+          <% if (checkout.promotion) { %>
+          <div class="flex items-center justify-between text-sm text-heading">
+            <span>Code <strong><%= checkout.promotion.code %></strong> applied</span>
+            <button type="submit" formaction="<%= url('/checkout/promo/remove') %>" class="text-primary underline">Remove</button>
           </div>
-          <%# What a code applied by script came back with; a plain post shows it in the notice banner. %>
-          <p data-promo-message="success" role="status" class="flex items-center gap-1.5 text-sm font-medium text-heading" hidden>
-            <i data-lucide="circle-check" class="size-4 shrink-0 text-primary" aria-hidden="true"></i>
-            <span data-promo-message-text></span>
-          </p>
-          <p data-promo-message="error" id="checkout-error-discount_code" role="alert" class="text-sm font-medium text-danger" hidden></p>
+          <% } %>
         </div>
         <% } %>
 
@@ -357,8 +345,7 @@ const scripts = '<script src="' + asset('checkout.js') + '" defer></script>' + p
     <div class="mx-auto max-w-[410px] lg:mx-0 lg:sticky lg:top-10">
       <h2 class="font-heading text-base font-bold sm:text-lg text-heading">Order Summary</h2>
 
-      <%# `data-promo-busy`: dimmed while checkout.js applies a discount code, the figures in it about to change. %>
-      <div data-promo-busy class="mt-6 flex flex-col gap-4 transition-opacity aria-busy:opacity-50">
+      <div class="mt-6 flex flex-col gap-4">
         <% checkout.lines.forEach(function (line) { %>
         <div class="flex items-center gap-3">
           <div class="relative shrink-0">
@@ -370,11 +357,7 @@ const scripts = '<script src="' + asset('checkout.js') + '" defer></script>' + p
             <p class="text-sm text-heading"><%= line.name %></p>
             <% if (line.variant_name) { %><p class="mt-0.5 text-sm text-muted"><%= line.variant_name %></p><% } %>
           </div>
-          <%# A line the applied code discounts shows its price struck through beside what it comes to. %>
-          <p class="shrink-0 text-right text-base font-medium text-heading" data-line="<%= line.slug %>">
-            <span data-line-original class="mr-1 text-sm font-normal text-muted line-through"<% if (line.discount_cents === 0) { %> hidden<% } %>><%= money(line.line_total_cents) %></span>
-            <span data-line-total><%= line.is_free ? 'Free' : money(line.total_cents) %></span>
-          </p>
+          <p class="shrink-0 text-base font-medium text-heading"><%= line.is_free ? 'Free' : money(line.line_total_cents) %></p>
           <%# Remove: a sub-action of the checkout form (this column sits outside it, hence `form=`), so
               what the buyer typed is posted and kept. An attachment the cart added for another line
               has none: it goes with that line. %>
@@ -387,19 +370,21 @@ const scripts = '<script src="' + asset('checkout.js') + '" defer></script>' + p
         <% }) %>
       </div>
 
-      <div data-promo-busy class="mt-6 flex flex-col gap-2 border-t border-border pt-6 text-[14px] text-heading transition-opacity aria-busy:opacity-50">
+      <div class="mt-6 flex flex-col gap-2 border-t border-border pt-6 text-[14px] text-heading">
         <div class="flex items-center justify-between">
           <span>Subtotal &bull; <%= checkout.itemCount %> item<%= checkout.itemCount === 1 ? '' : 's' %></span>
-          <span data-total-subtotal><%= money(checkout.totals.subtotalCents) %></span>
+          <span><%= money(checkout.totals.subtotalCents) %></span>
         </div>
-        <div data-total-discount-row class="flex items-center justify-between text-primary"<% if (checkout.totals.discountCents === 0) { %> hidden<% } %>>
-          <span>Discount<span data-total-discount-code><% if (checkout.promotion) { %> &bull; <%= checkout.promotion.code %><% } %></span></span>
-          <span data-total-discount>&minus;<%= money(checkout.totals.discountCents) %></span>
+        <% if (checkout.totals.discountCents > 0) { %>
+        <div class="flex items-center justify-between text-primary">
+          <span>Discount</span>
+          <span>&minus;<%= money(checkout.totals.discountCents) %></span>
         </div>
+        <% } %>
       </div>
-      <div data-promo-busy class="mt-4 flex items-center justify-between border-t border-border pt-4 transition-opacity aria-busy:opacity-50">
+      <div class="mt-4 flex items-center justify-between border-t border-border pt-4">
         <span class="text-base font-medium sm:text-lg text-heading">Total</span>
-        <span class="text-base font-medium sm:text-lg text-heading"><span class="mr-1 text-sm font-normal text-muted align-middle"><%= checkout.currency %></span><span data-total><%= money(checkout.totals.totalCents) %></span></span>
+        <span class="text-base font-medium sm:text-lg text-heading"><span class="mr-1 text-sm font-normal text-muted align-middle"><%= checkout.currency %></span><%= money(checkout.totals.totalCents) %></span>
       </div>
 
       <%# Only a subscription whose plan takes its first payment at once is told it is charged today;

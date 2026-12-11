@@ -47,103 +47,55 @@
   // The card box used to accept an unbounded string, so a buyer could type
   // their number twice and only find out at the provider. This caps what can
   // be typed and groups the digits the way a card is printed; the enforced
-  // rule is the server's (src/checkout/card-number.ts),
+  // rule is the server's ({@see AsterMD\Storefront\Checkout\CardNumber}),
   // because a script that never runs must not be what stands between a
   // malformed number and a charge attempt.
   //
   // No Luhn check here either, for the reason the server does not do one:
   // providers issue sandbox numbers that fail it on purpose.
-  /**
-   * Replace a field's value with its formatted form, keeping the caret beside
-   * the same digit. A caret that was at the end stays at the end, so an
-   * inserted separator is stepped over.
-   */
-  function reformat(input, formatted) {
-    if (formatted === input.value) return;
-
-    var atEnd = (input.selectionStart || 0) >= input.value.length;
-    var before = input.value.slice(0, input.selectionStart || 0).replace(/\D/g, '').length;
-    input.value = formatted;
-
-    var caret = formatted.length;
-    if (!atEnd) {
-      caret = 0;
-      for (var seen = 0; caret < formatted.length && seen < before; caret++) {
-        if (/\d/.test(formatted[caret])) seen++;
-      }
-    }
-    input.setSelectionRange(caret, caret);
-  }
-
   var cardNumber = document.getElementById('checkout-card-number');
   if (cardNumber) {
     // American Express prints 15 digits as 4-6-5 and everything else groups in
     // fours. 34 and 37 are Amex's issuer identifiers -- the only two.
     var AMEX = /^3[47]/;
 
-    var formatCardNumber = function () {
+    cardNumber.addEventListener('input', function () {
       var digits = cardNumber.value.replace(/\D/g, '').slice(0, 19);
       var groups = AMEX.test(digits)
         ? [digits.slice(0, 4), digits.slice(4, 10), digits.slice(10, 15)]
         : digits.match(/.{1,4}/g) || [];
+      var formatted = groups.filter(Boolean).join(' ');
 
-      reformat(cardNumber, groups.filter(Boolean).join(' '));
-    };
+      if (formatted === cardNumber.value) return;
 
-    // Rewriting the value while a key is down cancels the browser's key
-    // repeat, so a held digit stopped at the first inserted space. Grouping
-    // waits for the key to come up; a paste or autofill is grouped at once,
-    // and a value past nineteen digits is cut back immediately.
-    var keyDown = false;
+      // Typing in the middle of a number would otherwise throw the caret to
+      // the end on every keystroke. Counting the digits before the caret and
+      // putting it back after the same digit survives the regrouping.
+      var before = cardNumber.value.slice(0, cardNumber.selectionStart || 0).replace(/\D/g, '').length;
+      cardNumber.value = formatted;
 
-    cardNumber.addEventListener('keydown', function () { keyDown = true; });
-    cardNumber.addEventListener('keyup', function () {
-      keyDown = false;
-      formatCardNumber();
-    });
-    cardNumber.addEventListener('blur', function () {
-      keyDown = false;
-      formatCardNumber();
-    });
-    cardNumber.addEventListener('input', function () {
-      if (!keyDown || cardNumber.value.replace(/\D/g, '').length > 19) formatCardNumber();
+      var caret = 0;
+      for (var seen = 0; caret < formatted.length && seen < before; caret++) {
+        if (/\d/.test(formatted[caret])) seen++;
+      }
+      cardNumber.setSelectionRange(caret, caret);
     });
   }
 
-  // The expiry is written as the label prints it, `MM / YY`, with the
-  // separator supplied as soon as the month is complete. The server parses
-  // `/`, `-` or a space between the halves and a two- or four-digit year, so
-  // this only shapes the typing.
+  // Same reasoning as the card number above: the expiry and CVC boxes used to
+  // accept an unbounded string (a four-digit year, a seven-digit "security
+  // code"), and the server has no opinion on either shape — the provider is
+  // the one place that actually knows what a valid expiry or CVC is. This
+  // only keeps what is typed inside what a real card ever prints, so a buyer
+  // can see they made a typo before submitting rather than after a decline.
   var cardExpiry = document.getElementById('checkout-card-expiry');
   if (cardExpiry) {
-    cardExpiry.addEventListener('input', function (event) {
-      var raw = cardExpiry.value;
-      var month;
-      var year;
+    cardExpiry.addEventListener('input', function () {
+      var digits = cardExpiry.value.replace(/\D/g, '').slice(0, 4);
+      var formatted = digits.length > 2 ? digits.slice(0, 2) + ' / ' + digits.slice(2) : digits;
 
-      // A value that already has a separator in it (a paste, `cc-exp`
-      // autofill, a typed slash) is split there. A four-digit year keeps its
-      // last two digits; a third digit typed onto a complete year is dropped.
-      var split = /^\s*(\d{1,2})\s*[\/\-\s]+\s*(\d{0,4})\s*$/.exec(raw);
-      if (split && /[\/\-]/.test(raw)) {
-        month = split[1].length === 1 ? '0' + split[1] : split[1];
-        year = split[2].length === 4 ? split[2].slice(2) : split[2].slice(0, 2);
-      } else {
-        var digits = raw.replace(/\D/g, '').slice(0, 4);
-        // No month starts with 2-9, so that digit is the whole month.
-        if (/^[2-9]/.test(digits)) digits = '0' + digits.slice(0, 3);
-        month = digits.slice(0, 2);
-        year = digits.slice(2);
-      }
-
-      // The separator appears once the month is complete, except while
-      // deleting, where re-adding it would make it impossible to backspace over.
-      var deleting = /^delete/.test(event.inputType || '');
-      var formatted = month.length === 2 && (year !== '' || !deleting)
-        ? month + ' / ' + year
-        : month;
-
-      reformat(cardExpiry, formatted);
+      if (formatted === cardExpiry.value) return;
+      cardExpiry.value = formatted;
     });
   }
 
@@ -204,146 +156,6 @@
 
   var discountBox = document.getElementById('checkout-discount');
 
-  // ---- Discount code without a reload ------------------------------------
-  // Apply and Remove post the form as the native button would, asking for
-  // JSON: the server answers with every line's price after the code and the
-  // totals, already formatted, so this only puts text in place. Pay Now prices
-  // the code again on the server whatever is shown here. Anything unexpected
-  // falls back to the native post.
-  var promoBusy = false;
-  var native = false;
-  var canPromo = typeof window.fetch === 'function' && typeof form.requestSubmit === 'function';
-
-  function text(selector, value, scope) {
-    var node = (scope || document).querySelector(selector);
-    if (node) node.textContent = value;
-  }
-
-  function show(selector, visible) {
-    document.querySelectorAll(selector).forEach(function (node) {
-      node.hidden = !visible;
-    });
-  }
-
-  /** One message under the code box, or none: `kind` is 'success' or 'error'. */
-  function message(kind, value) {
-    var error = kind === 'error' && !!value;
-
-    text('[data-promo-message-text]', kind === 'success' ? value : '');
-    show('[data-promo-message="success"]', kind === 'success' && !!value);
-    text('[data-promo-message="error"]', error ? value : '');
-    show('[data-promo-message="error"]', error);
-
-    if (!discountBox) return;
-    if (error) {
-      discountBox.setAttribute('aria-invalid', 'true');
-      discountBox.setAttribute('aria-describedby', 'checkout-error-discount_code');
-    } else {
-      discountBox.removeAttribute('aria-invalid');
-      discountBox.removeAttribute('aria-describedby');
-    }
-  }
-
-  /** The Apply or Remove button and the figures it changes, busy or not. */
-  function busy(button, on) {
-    var label = button && button.querySelector('[data-busy-text]');
-    if (button && label) {
-      if (on) {
-        button.setAttribute('data-idle-label', label.textContent);
-        label.textContent = button.getAttribute('data-busy-label') || label.textContent;
-        button.setAttribute('aria-busy', 'true');
-        button.setAttribute('aria-disabled', 'true');
-      } else {
-        label.textContent = button.getAttribute('data-idle-label') || label.textContent;
-        button.removeAttribute('aria-busy');
-        button.removeAttribute('aria-disabled');
-      }
-    }
-
-    document.querySelectorAll('[data-promo-busy]').forEach(function (node) {
-      if (on) node.setAttribute('aria-busy', 'true');
-      else node.removeAttribute('aria-busy');
-    });
-  }
-
-  function render(pricing) {
-    pricing.lines.forEach(function (line) {
-      var row = document.querySelector('[data-line="' + CSS.escape(line.slug) + '"]');
-      if (!row) return;
-      text('[data-line-total]', line.total, row);
-      text('[data-line-original]', line.line_total, row);
-      var original = row.querySelector('[data-line-original]');
-      if (original) original.hidden = line.discount_cents === 0;
-    });
-
-    var code = pricing.promotion ? pricing.promotion.code : '';
-    text('[data-promo-code]', code);
-    show('[data-promo-applied]', pricing.applied);
-
-    text('[data-total-subtotal]', pricing.totals.subtotal);
-    text('[data-total-discount]', '\u2212' + pricing.totals.discount);
-    text('[data-total-discount-code]', code ? ' \u2022 ' + code : '');
-    show('[data-total-discount-row]', pricing.totals.discount_cents > 0);
-    text('[data-total]', pricing.totals.total);
-
-    message(pricing.accepted ? 'success' : 'error', pricing.notice || '');
-
-    // The provider's card form is told the new amount (payment-<provider>.js).
-    var surface = document.getElementById('payment-provider-surface');
-    if (surface) surface.setAttribute('data-amount', String(pricing.totals.total_cents));
-    form.dispatchEvent(new CustomEvent('checkout:totals', { detail: { amountCents: pricing.totals.total_cents } }));
-  }
-
-  function promo(submitter) {
-    var url = submitter.formAction;
-    var removing = submitter.hasAttribute('data-promo-remove');
-    // Enter in the box arrives through the hidden default button, so the
-    // spinner goes on the visible button for the same action.
-    var button = removing
-      ? form.querySelector('[data-promo-remove]')
-      : form.querySelector('[data-promo-apply]:not([data-default-guard])');
-
-    promoBusy = true;
-    message(null, '');
-    busy(button, true);
-
-    function settle() {
-      promoBusy = false;
-      busy(button, false);
-    }
-
-    fetch(url, {
-      method: 'POST',
-      body: new URLSearchParams(new FormData(form)),
-      headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch' },
-      credentials: 'same-origin'
-    }).then(function (response) {
-      if (!response.ok) return Promise.reject(response.status);
-      return response.json();
-    }).then(function (pricing) {
-      if (!pricing || !pricing.totals || !Array.isArray(pricing.lines)) {
-        return Promise.reject('not the summary');
-      }
-
-      settle();
-      render(pricing);
-
-      // An applied code empties the box and moves to its Remove button; a
-      // refused one keeps what was typed, so a typo is one edit away.
-      if (pricing.applied && !removing) {
-        if (discountBox) discountBox.value = '';
-        var remove = form.querySelector('[data-promo-remove]');
-        if (remove) remove.focus();
-      } else if (discountBox) {
-        discountBox.focus();
-      }
-    }).catch(function () {
-      settle();
-      native = true;
-      form.requestSubmit(submitter);
-    });
-  }
-
   form.addEventListener('submit', function (event) {
     // Which button was pressed is the whole question here, and `submitter` is
     // the only thing that answers it. Where it is missing the guard sits out
@@ -361,14 +173,6 @@
       if (submitter.getAttribute('aria-hidden') !== 'true') discountBox.focus();
       return;
     }
-
-    var isPromo = submitter.hasAttribute('data-promo-apply') || submitter.hasAttribute('data-promo-remove');
-    if (isPromo && canPromo && !native) {
-      event.preventDefault();
-      if (!promoBusy) promo(submitter);
-      return;
-    }
-    native = false;
 
     if (submitter === pay) {
       // Second click on an already-busy Pay Now: swallowed here rather than by
@@ -473,9 +277,6 @@
   // never the whole form, which holds the card number. The check here is a
   // cheap "is everything filled in"; the server decides whether it counts.
   // Without this script the submit reports it instead.
-  var form = document.querySelector('form[data-checkout-form]');
-  if (!form) return;
-
   var shippingUrl = form.getAttribute('data-shipping-url');
   var SHIPPING_FIELDS = ['first_name', 'last_name', 'address_line', 'city', 'territory', 'postal_code'];
   var shippingSent = false;

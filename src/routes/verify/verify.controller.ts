@@ -60,7 +60,7 @@ const HELD_NOTICE: Partial<Record<VerificationStatus, string>> = {
  * disagree.
  */
 /** The EMR's name for the event, used as the journey's deduplication key too. */
-const INITIATED_EVENT = 'identity_verification_initiated';
+const BEGIN_EVENT = 'begin_identity_verification';
 
 @Controller()
 export class VerifyController {
@@ -75,11 +75,24 @@ export class VerifyController {
     @Inject(SESSION_EVENT_GATEWAY) private readonly events: SessionEventGateway,
   ) {}
 
-  /** Opening this page is when identity verification starts, so the first open of a journey reports it. */
+  /**
+   * Opening this page is when identity verification starts, so the first open of a journey
+   * reports `begin_identity_verification`. Once per journey, through the same deduplication the
+   * checkout's funnel events use: a reload, or a return after a held verdict, is the same check
+   * continuing rather than a new one. Not awaited — the visitor's page never waits on tracking.
+   */
   @Get('verify')
   async show(@Req() req: Request, @Res() res: Response): Promise<void> {
-    const state = this.journeyStoreFactory.get().currentState();
-    this.reportInitiated(state);
+    const journeyStore = this.journeyStoreFactory.get();
+    const state = journeyStore.currentState();
+    const session = journeyStore.sessionUuid();
+
+    if (state !== null && session !== null && !state.hasEmrEvent(BEGIN_EVENT)) {
+      this.events.beginIdentityVerification(session).catch((error: unknown) => {
+        this.log.warning('verify.begin_event_unreported', { exception: error instanceof Error ? error.constructor.name : 'unknown' });
+      });
+      state.recordEmrEvent(BEGIN_EVENT);
+    }
 
     await this.render(req, res, this.cart(), state, false);
   }
@@ -100,7 +113,6 @@ export class VerifyController {
     if (state === null) {
       this.log.warning('verify.journey_unavailable', {});
     } else {
-      this.reportInitiated(state);
       await this.step.run(cart, state, body, req.ip ?? null);
     }
 
@@ -115,21 +127,6 @@ export class VerifyController {
     }
 
     res.redirect(303, this.onwardPath(cart, state));
-  }
-
-  /**
-   * `identity_verification_initiated`, once per journey: a reload or a return after a held verdict
-   * is the same check continuing. A submit reports it too, so a check run without the page ever
-   * being opened still follows a start. Not awaited — the page never waits on tracking.
-   */
-  private reportInitiated(state: JourneyState | null): void {
-    const session = this.journeyStoreFactory.get().sessionUuid();
-    if (state === null || session === null || state.hasEmrEvent(INITIATED_EVENT)) return;
-
-    this.events.identityVerificationInitiated(session).catch((error: unknown) => {
-      this.log.warning('verify.initiated_event_unreported', { exception: error instanceof Error ? error.constructor.name : 'unknown' });
-    });
-    state.recordEmrEvent(INITIATED_EVENT);
   }
 
   /**

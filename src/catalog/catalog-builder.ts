@@ -2,7 +2,7 @@ import { SettlementMode } from '../payment/settlement-mode';
 import { CatalogProduct, ProductVariant } from '../domain/product-catalog';
 import { PlanRow } from './subscription-plans';
 
-export const PLACEHOLDER_IMAGE = '/assets/img/product-placeholder.svg';
+const PLACEHOLDER_IMAGE = '/assets/img/product-placeholder.svg';
 const PRICE_UNIT = '/ month';
 
 export interface BuiltCatalog {

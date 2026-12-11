@@ -10,14 +10,8 @@ import { SessionEventGateway } from './session-event-gateway';
  * Failures are swallowed and logged by exception class and status code, never by message, for the
  * reason `EmrCartGateway` gives (`[20.6]`): a page title or path is the provider's to echo back, and
  * a product page's title is a prescription name.
- *
- * The EMR keeps one `identity_verification_initiated` per session and answers a repeat as success
- * (a 200 with null data, or a bodiless 304 from an older server), so neither is logged as a failure.
  */
 export class EmrSessionEventGateway implements SessionEventGateway {
-  /** A repeat answered by a server that predates the 200 for one. */
-  private static readonly ALREADY_RECORDED = 304;
-
   constructor(
     private readonly clients: EmrClientFactory,
     private readonly log: OperatorLog,
@@ -29,9 +23,9 @@ export class EmrSessionEventGateway implements SessionEventGateway {
     });
   }
 
-  async identityVerificationInitiated(session: string): Promise<void> {
-    await this.send(session, SessionEvent.IdentityVerificationInitiated, async () => {
-      await this.clients.create().sessionEvents().create({ session, event: SessionEvent.IdentityVerificationInitiated });
+  async beginIdentityVerification(session: string): Promise<void> {
+    await this.send(session, SessionEvent.BeginIdentityVerification, async () => {
+      await this.clients.create().sessionEvents().create({ session, event: SessionEvent.BeginIdentityVerification });
     });
   }
 
@@ -39,8 +33,6 @@ export class EmrSessionEventGateway implements SessionEventGateway {
     try {
       await call();
     } catch (e) {
-      if (e instanceof ApiError && e.statusCode() === EmrSessionEventGateway.ALREADY_RECORDED) return;
-
       this.log.warning('session_event.request_failed', {
         session,
         event,

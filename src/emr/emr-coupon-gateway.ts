@@ -8,7 +8,7 @@ import { CouponGateway } from './coupon-gateway';
 
 /** The slice of the SDK's coupons resource this gateway uses (`@astermd-hq/sdk` 0.0.4 ships it). */
 interface CouponsResource {
-  validate(options: { code: string; items: CouponCartItem[]; email?: string; opportunityId?: string }): Promise<{ data(): unknown }>;
+  validate(options: { code: string; items: CouponCartItem[]; email?: string }): Promise<{ data(): unknown }>;
 }
 
 /**
@@ -47,10 +47,9 @@ export class EmrCouponGateway implements CouponGateway {
     private readonly log: OperatorLog,
   ) {}
 
-  async quote(code: string, lines: OrderLine[], email: string | null = null, opportunityId: string | null = null): Promise<PromotionQuote> {
+  async quote(code: string, lines: OrderLine[], email: string | null = null): Promise<PromotionQuote> {
     code = code.trim();
     const buyer = EmrCouponGateway.email(email);
-    const opportunity = EmrCouponGateway.opportunityId(opportunityId);
     const items = EmrCouponGateway.items(lines);
 
     if (code === '' || items === null) {
@@ -63,14 +62,7 @@ export class EmrCouponGateway implements CouponGateway {
       if (coupons === null) {
         return PromotionQuote.rejected(code, 'unsupported');
       }
-      const result = (
-        await coupons.validate({
-          code,
-          items,
-          ...(buyer === null ? {} : { email: buyer }),
-          ...(opportunity === null ? {} : { opportunityId: opportunity }),
-        })
-      ).data();
+      const result = (await coupons.validate({ code, items, ...(buyer === null ? {} : { email: buyer }) })).data();
       data = result !== null && typeof result === 'object' ? (result as Record<string, unknown>) : {};
     } catch (e) {
       if (e instanceof NotFoundError) {
@@ -97,51 +89,7 @@ export class EmrCouponGateway implements CouponGateway {
       return PromotionQuote.rejected(code, 'unreadable');
     }
 
-    return PromotionQuote.accepted(code, discount, couponId, this.lineDiscounts(data.items, lines, discount));
-  }
-
-  /**
-   * How the EMR spread the discount across the lines, by line slug, or none. An answer that names a
-   * line the cart lacks, or whose parts do not add up to the discount, falls back to the total alone.
-   */
-  private lineDiscounts(items: unknown, lines: OrderLine[], total: number): Record<string, number> {
-    if (!Array.isArray(items) || items.length === 0) return {};
-
-    const discounts: Record<string, number> = {};
-    for (const item of items) {
-      const entry = item !== null && typeof item === 'object' ? (item as Record<string, unknown>) : null;
-      const cents = entry?.discount_cents;
-      const line = entry === null ? null : EmrCouponGateway.lineNamedBy(entry, lines);
-
-      if (typeof cents !== 'number' || !Number.isInteger(cents) || cents < 0 || line === null) {
-        this.log.warning('coupon.unmatched_lines', { lines: lines.length, items: items.length });
-        return {};
-      }
-
-      discounts[line.slug] = (discounts[line.slug] ?? 0) + cents;
-    }
-
-    const sum = Object.values(discounts).reduce((a, b) => a + b, 0);
-    if (sum !== total) {
-      this.log.warning('coupon.unmatched_lines', { discount_cents: total, lines_cents: sum });
-      return {};
-    }
-
-    return discounts;
-  }
-
-  /** The cart line an answered item names, by the ids `items()` sent: a plan line by plan, others by product and variant. */
-  private static lineNamedBy(item: Record<string, unknown>, lines: OrderLine[]): OrderLine | null {
-    for (const line of lines) {
-      if (line.planId !== null) {
-        if (item.plan_id === line.planId) return line;
-        continue;
-      }
-
-      if (item.product_id === line.emrProductId && item.variant_id === line.emrVariantId) return line;
-    }
-
-    return null;
+    return PromotionQuote.accepted(code, discount, couponId);
   }
 
   available(): boolean {
@@ -181,11 +129,6 @@ export class EmrCouponGateway implements CouponGateway {
     }
 
     return items.length === 0 ? null : items;
-  }
-
-  /** An EMR ObjectId, or null: the EMR refuses the whole request over a malformed one. */
-  private static opportunityId(opportunityId: string | null): string | null {
-    return opportunityId !== null && /^[a-f\d]{24}$/i.test(opportunityId) ? opportunityId : null;
   }
 
   /** A trimmed, well-formed email, or null: the EMR refuses the whole request over a malformed one. */

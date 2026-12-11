@@ -167,10 +167,8 @@ export class VrioAdapter implements PaymentAdapter {
       const details = asRecord(offer.discount_details);
       if (details?.discount_code_valid === true) validSomewhere = true;
 
-      // Vrio answers money as a decimal string ("7.19"); a number is read the same way.
-      const raw = offer.offer_total_discount;
-      const discount = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
-      if (Number.isFinite(discount)) {
+      const discount = offer.offer_total_discount;
+      if (typeof discount === 'number' && Number.isFinite(discount)) {
         cents += Math.round(discount * 100);
       }
     }

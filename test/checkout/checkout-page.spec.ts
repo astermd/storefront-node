@@ -49,7 +49,7 @@ describe('checkout page renders', () => {
       {},
       'Your order changed, so your discount has been recalculated.',
       totals,
-      [{ slug: 'semaglutide', name: 'Semaglutide', quantity: 1, unit_price_cents: 15000, line_total_cents: 15000, discount_cents: 0, total_cents: 15000, variant_name: '3 Month Plan', image: null, is_free: false, is_child: false }],
+      [{ slug: 'semaglutide', name: 'Semaglutide', quantity: 1, unit_price_cents: 15000, line_total_cents: 15000, variant_name: '3 Month Plan', image: null, is_free: false, is_child: false }],
       [{ key: 'sleep-mask', slug: 'sleep-mask', headline: 'Add a Sleep Mask', body: 'Free with your order.', name: 'Sleep Mask', price_cents: 0, catalog_price_cents: 500, discounted: true, image: null }],
       semaglutidePlan,
       [new ConsentDefinition('terms', 'Terms', 'I agree to the <a href="/terms/">Terms</a>.', true, ['/terms/'])],
@@ -72,56 +72,6 @@ describe('checkout page renders', () => {
     expect(html).toContain('Pay Now');
     expect(html).toContain('Select Treatment Plan');
     expect(html).toContain('name="plan[semaglutide]"');
-  });
-
-  it('marks the figures a discount code changes, so checkout.js can update them without a reload', () => {
-    const promotion = new Promotion('SAVE10', 1000, null, { semaglutide: 1000 });
-    const checkout = new CheckoutViewModel(
-      {},
-      {},
-      null,
-      Totals.of(15000, promotion),
-      [{ slug: 'semaglutide', name: 'Semaglutide', quantity: 1, unit_price_cents: 15000, line_total_cents: 15000, discount_cents: 1000, total_cents: 14000, variant_name: null, image: null, is_free: false, is_child: false }],
-      [],
-      null,
-      [],
-      promotionCapableCapabilities,
-      promotion,
-      'USD',
-      1,
-    );
-
-    const html = render({ ...baseGlobals, noindex: true, checkout });
-
-    expect(html).toMatch(/data-line="semaglutide">\s*<span data-line-original[^>]*>\$150\.00<\/span>\s*<span data-line-total>\$140\.00<\/span>/);
-    expect(html).toMatch(/<div data-promo-applied[^>]*>/);
-    expect(html).not.toMatch(/<div data-promo-applied[^>]*hidden/);
-    expect(html).toContain('data-promo-remove');
-    expect(html).toMatch(/<span data-total>\$140\.00<\/span>/);
-    expect(html).toMatch(/data-promo-message="error" id="checkout-error-discount_code"[^>]*hidden/);
-  });
-
-  it('renders the applied-code row and the discount row hidden when no code is on the order', () => {
-    const checkout = new CheckoutViewModel(
-      {},
-      {},
-      null,
-      Totals.of(15000, null),
-      [{ slug: 'semaglutide', name: 'Semaglutide', quantity: 1, unit_price_cents: 15000, line_total_cents: 15000, discount_cents: 0, total_cents: 15000, variant_name: null, image: null, is_free: false, is_child: false }],
-      [],
-      null,
-      [],
-      promotionCapableCapabilities,
-      null,
-      'USD',
-      1,
-    );
-
-    const html = render({ ...baseGlobals, noindex: true, checkout });
-
-    expect(html).toMatch(/<div data-promo-applied[^>]*hidden/);
-    expect(html).toMatch(/<div data-total-discount-row[^>]*hidden/);
-    expect(html).toMatch(/<span data-line-original[^>]*hidden/);
   });
 
   it('renders one plan picker per prescription, each naming its own line, plus the post-checkout note', () => {
@@ -158,7 +108,7 @@ describe('checkout page renders', () => {
       { email: 'Enter an email address in the form name@example.com.', territory: 'Choose your state.' },
       null,
       totals,
-      [{ slug: 'otc-item', name: 'OTC Item', quantity: 1, unit_price_cents: 2000, line_total_cents: 2000, discount_cents: 0, total_cents: 2000, variant_name: null, image: null, is_free: false, is_child: false }],
+      [{ slug: 'otc-item', name: 'OTC Item', quantity: 1, unit_price_cents: 2000, line_total_cents: 2000, variant_name: null, image: null, is_free: false, is_child: false }],
       [],
       null,
       [],
@@ -307,8 +257,8 @@ describe('checkout page renders', () => {
       null,
       Totals.of(3100, null),
       [
-        { slug: 'nad', name: 'Aritra Nad+', quantity: 1, unit_price_cents: 3000, line_total_cents: 3000, discount_cents: 0, total_cents: 3000, variant_name: null, image: null, is_free: false, is_child: false },
-        { slug: 'cc', name: 'Minoxidil CC', quantity: 1, unit_price_cents: 100, line_total_cents: 100, discount_cents: 0, total_cents: 100, variant_name: null, image: null, is_free: false, is_child: true },
+        { slug: 'nad', name: 'Aritra Nad+', quantity: 1, unit_price_cents: 3000, line_total_cents: 3000, variant_name: null, image: null, is_free: false, is_child: false },
+        { slug: 'cc', name: 'Minoxidil CC', quantity: 1, unit_price_cents: 100, line_total_cents: 100, variant_name: null, image: null, is_free: false, is_child: true },
       ],
       [],
       null,
