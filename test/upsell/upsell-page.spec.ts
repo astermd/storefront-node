@@ -6,7 +6,7 @@ import { UpsellViewModel } from '../../src/upsell/upsell-view-model';
 /**
  * Renders `views/pages/upsell.ejs` against a real `UpsellViewModel` — the shape `UpsellController`
  * assembles. The end-to-end e2e test (`checkout-to-receipt.e2e-spec.ts`) never exercises this
- * template directly, since `config/upsells.ts` ships empty and the queue is spent before any
+ * template directly, since no `config/upsells.ts` is configured and the queue is spent before any
  * offer is ever shown — this is the dedicated proof that a populated offer actually renders.
  */
 describe('upsell page renders', () => {
