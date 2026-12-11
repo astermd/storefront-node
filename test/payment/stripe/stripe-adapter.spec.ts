@@ -250,10 +250,10 @@ describe('StripeAdapter', () => {
   });
 
   it('charges at once a hold nobody would capture', async () => {
-    // No prescription: the EMR opens no case, so nothing would capture it.
+    // A plan line with no prescription: the EMR opens no case, so nothing would capture it.
     queueNoCustomer();
     transport.queue(200, paymentIntent('succeeded'));
-    await adapter().place(envelope({ lines: [line('otc')], settlement: SettlementMode.Authorize }), token());
+    await adapter().place(envelope({ lines: [line('otc', PLAN)], settlement: SettlementMode.Authorize }), token());
     expect(transport.params(2).capture_method).toBe('automatic');
 
     // An upsell: a second hold on a treatment is never captured automatically.
@@ -263,6 +263,17 @@ describe('StripeAdapter', () => {
     const body = transport.params(0) as Record<string, any>;
     expect(body.capture_method).toBe('automatic');
     expect(body.metadata.astermd_upsell).toBe('1');
+  });
+
+  it('holds a one-time line on an authorize deployment, and asks Stripe nothing to decide', () => {
+    const stripe = adapter();
+
+    expect(stripe.settlementFor(envelope({ settlement: SettlementMode.Authorize }))).toBe(SettlementMode.Authorize);
+    expect(stripe.settlementFor(envelope())).toBe(SettlementMode.Capture);
+    expect(stripe.settlementFor(envelope({ lines: [line('otc')], settlement: SettlementMode.Authorize }))).toBe(SettlementMode.Authorize);
+    expect(stripe.settlementFor(envelope({ lines: [line('otc', PLAN)], settlement: SettlementMode.Authorize }))).toBe(SettlementMode.Capture);
+    expect(stripe.settlementFor(envelope({ settlement: SettlementMode.Authorize, followOn: true }))).toBe(SettlementMode.Capture);
+    expect(transport.calls()).toEqual([]);
   });
 
   it('charges the saved card for an upsell with the buyer away', async () => {

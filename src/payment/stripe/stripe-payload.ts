@@ -30,10 +30,10 @@ interface Shipping {
  * a product without variants, and an order with no plan line is a `straight_sale`.
  *
  * **Holding funds is narrower here than the deployment's setting.** The EMR captures a held payment
- * when a doctor completes the case it opens for a prescription, so a hold on a cart with no
- * prescription is one nothing would ever capture, and a hold on an upsell is one the EMR never
- * captures automatically. Both are charged at once instead, and the outcome says so
- * (`settlementFor()`).
+ * when a doctor completes the case it opens for a prescription, so a hold on a cart of plan lines
+ * with no prescription is one nothing would ever capture, and a hold on an upsell is one the EMR
+ * never captures automatically. Both are charged at once instead, and the outcome says so
+ * (`settlementFor()`). A one-time line follows the deployment's setting.
  */
 export class StripePayload {
   /** Stripe's limit on one metadata value, which bounds how many lines one order can name. */
@@ -64,16 +64,18 @@ export class StripePayload {
   /**
    * What this order may do with the money, given what was asked.
    *
-   * Authorize only when asked to, only for a cart with a prescription line, and never for a
-   * follow-on order — see the class doc for why each of the other cases would be a hold nobody
-   * captures.
+   * Authorize only when asked to, only for a cart with a prescription or a one-time line, and never
+   * for a follow-on order. A cart of plan lines without a prescription is charged at once.
    */
   static settlementFor(order: OrderEnvelope): SettlementModeValue {
     if (!SettlementMode.isAuthorize(order.settlement) || order.followOn) {
       return SettlementMode.Capture;
     }
 
-    return order.lines.some((line) => line.kind === StripePayload.PRESCRIPTION) ? SettlementMode.Authorize : SettlementMode.Capture;
+    // A one-time line (no plan) follows the deployment's setting, so an `authorize` deployment holds it.
+    return order.lines.some((line) => line.kind === StripePayload.PRESCRIPTION || line.planId === null)
+      ? SettlementMode.Authorize
+      : SettlementMode.Capture;
   }
 
   /**
