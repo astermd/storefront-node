@@ -8,7 +8,7 @@ import { CouponGateway } from './coupon-gateway';
 
 /** The slice of the SDK's coupons resource this gateway uses (`@astermd-hq/sdk` 0.0.4 ships it). */
 interface CouponsResource {
-  validate(options: { code: string; items: CouponCartItem[]; email?: string }): Promise<{ data(): unknown }>;
+  validate(options: { code: string; items: CouponCartItem[]; email?: string; opportunityId?: string }): Promise<{ data(): unknown }>;
 }
 
 /**
@@ -47,9 +47,10 @@ export class EmrCouponGateway implements CouponGateway {
     private readonly log: OperatorLog,
   ) {}
 
-  async quote(code: string, lines: OrderLine[], email: string | null = null): Promise<PromotionQuote> {
+  async quote(code: string, lines: OrderLine[], email: string | null = null, opportunityId: string | null = null): Promise<PromotionQuote> {
     code = code.trim();
     const buyer = EmrCouponGateway.email(email);
+    const opportunity = EmrCouponGateway.opportunityId(opportunityId);
     const items = EmrCouponGateway.items(lines);
 
     if (code === '' || items === null) {
@@ -62,7 +63,14 @@ export class EmrCouponGateway implements CouponGateway {
       if (coupons === null) {
         return PromotionQuote.rejected(code, 'unsupported');
       }
-      const result = (await coupons.validate({ code, items, ...(buyer === null ? {} : { email: buyer }) })).data();
+      const result = (
+        await coupons.validate({
+          code,
+          items,
+          ...(buyer === null ? {} : { email: buyer }),
+          ...(opportunity === null ? {} : { opportunityId: opportunity }),
+        })
+      ).data();
       data = result !== null && typeof result === 'object' ? (result as Record<string, unknown>) : {};
     } catch (e) {
       if (e instanceof NotFoundError) {
@@ -129,6 +137,11 @@ export class EmrCouponGateway implements CouponGateway {
     }
 
     return items.length === 0 ? null : items;
+  }
+
+  /** An EMR ObjectId, or null: the EMR refuses the whole request over a malformed one. */
+  private static opportunityId(opportunityId: string | null): string | null {
+    return opportunityId !== null && /^[a-f\d]{24}$/i.test(opportunityId) ? opportunityId : null;
   }
 
   /** A trimmed, well-formed email, or null: the EMR refuses the whole request over a malformed one. */

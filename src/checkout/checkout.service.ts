@@ -1055,6 +1055,8 @@ export class CheckoutService {
       // plan says.
       this.settlement.forLines(...cart.lines()),
       promotion?.reference ?? null,
+      false,
+      state?.opportunityId ?? null,
     );
   }
 
@@ -1079,6 +1081,9 @@ export class CheckoutService {
       CheckoutService.anchorSlug(cart),
       // As envelopeFor() resolves it, so the page is set up for the settlement the submit will ask for.
       this.settlement.forLines(...cart.lines()),
+      null,
+      false,
+      state?.opportunityId ?? null,
     );
   }
 
