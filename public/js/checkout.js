@@ -473,6 +473,9 @@
   // never the whole form, which holds the card number. The check here is a
   // cheap "is everything filled in"; the server decides whether it counts.
   // Without this script the submit reports it instead.
+  var form = document.querySelector('form[data-checkout-form]');
+  if (!form) return;
+
   var shippingUrl = form.getAttribute('data-shipping-url');
   var SHIPPING_FIELDS = ['first_name', 'last_name', 'address_line', 'city', 'territory', 'postal_code'];
   var shippingSent = false;
